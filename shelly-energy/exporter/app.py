@@ -43,6 +43,9 @@ PORT = env("PORT", 9101, int)
 PRTG_PUSH_URL = os.environ.get("PRTG_PUSH_URL", "").strip()
 PRTG_PUSH_SECONDS = env("PRTG_PUSH_SECONDS", 60, int)
 HOLIDAY_SUBDIV = env("HOLIDAY_SUBDIV", "BY")
+CAL_DAYS = env("CALENDAR_DAYS", 62, int)        # how many calendar days/weeks/months the exporter publishes
+CAL_WEEKS = env("CALENDAR_WEEKS", 26, int)
+CAL_MONTHS = env("CALENDAR_MONTHS", 24, int)
 HOLIDAY_EXCLUDE = [x.strip() for x in os.environ.get("HOLIDAY_EXCLUDE", "08-15").split(",") if x.strip()]
 
 log = logging.getLogger("shelly-energy")
@@ -110,10 +113,14 @@ def days_in_year(y):
     return 366 if (y % 4 == 0 and (y % 100 != 0 or y % 400 == 0)) else 365
 
 
-def period_sum(a, b, today, frac_today):
+def parsed_days():
+    return [(date.fromisoformat(k), r) for k, r in STATE["days"].items()]
+
+
+def period_sum(a, b, today, frac_today, days=None):
     out = {"ht_kwh": 0.0, "nt_kwh": 0.0, "cost_ht": 0.0, "cost_nt": 0.0}
-    for k, r in STATE["days"].items():
-        if a <= date.fromisoformat(k) <= b:
+    for d, r in (days if days is not None else parsed_days()):
+        if a <= d <= b:
             for f in out:
                 out[f] += r[f]
     base = 0.0
@@ -128,6 +135,49 @@ def period_sum(a, b, today, frac_today):
     return out
 
 
+def month_start(d, back=0):
+    """First day of the month `back` months before d's month (negative = later)."""
+    idx = d.year * 12 + d.month - 1 - back
+    return date(idx // 12, idx % 12 + 1, 1)
+
+
+def calendar(today, frac, start, days):
+    """Exact calendar buckets (local time) from the ledger: (bucket, label, sums), newest first."""
+    out = []
+    for i in range(CAL_DAYS):
+        d = today - timedelta(days=i)
+        if d < start:
+            break
+        out.append(("day", d.isoformat(), period_sum(d, d, today, frac, days)))
+    monday = today - timedelta(days=today.weekday())
+    for i in range(CAL_WEEKS):
+        a = monday - timedelta(weeks=i)
+        if a + timedelta(days=6) < start:
+            break
+        y, w, _ = a.isocalendar()
+        out.append(("week", f"{y}-W{w:02d}", period_sum(a, min(a + timedelta(days=6), today), today, frac, days)))
+    for i in range(CAL_MONTHS):
+        a = month_start(today, i)
+        b = month_start(today, i - 1) - timedelta(days=1)
+        if b < start:
+            break
+        out.append(("month", a.strftime("%Y-%m"), period_sum(a, min(b, today), today, frac, days)))
+    for y in range(today.year, start.year - 1, -1):
+        out.append(("year", str(y), period_sum(date(y, 1, 1), min(date(y, 12, 31), today), today, frac, days)))
+    return out
+
+
+def forecast(p, a, b, today, frac, start):
+    """Projected total cost of the period a..b: energy cost so far extrapolated + full base fee."""
+    first = max(a, start)
+    elapsed = (today - first).days + frac
+    if elapsed < 1 / 24:
+        return None
+    span = (b - first).days + 1
+    base_full = sum(BASE_FEE_YEAR / days_in_year((first + timedelta(days=i)).year) for i in range(span))
+    return (p["cost_ht"] + p["cost_nt"]) / elapsed * span + base_full
+
+
 def snapshot(now=None):
     now = now or datetime.now(TZ)
     today = now.date()
@@ -135,18 +185,27 @@ def snapshot(now=None):
     frac = (now - midnight).total_seconds() / 86400.0
     first_this_month = today.replace(day=1)
     last_prev_month = first_this_month - timedelta(days=1)
+    monday = today - timedelta(days=today.weekday())
     start = date.fromisoformat(STATE["start_date"]) if STATE["start_date"] else today
     with LOCK:
+        days = parsed_days()
+        ps = lambda a, b: period_sum(a, b, today, frac, days)
         periods = {
-            "today": period_sum(today, today, today, frac),
-            "yesterday": period_sum(today - timedelta(days=1), today - timedelta(days=1), today, frac),
-            "month": period_sum(first_this_month, today, today, frac),
-            "last_month": period_sum(last_prev_month.replace(day=1), last_prev_month, today, frac),
-            "year": period_sum(today.replace(month=1, day=1), today, today, frac),
-            "total": period_sum(start, today, today, frac),
+            "today": ps(today, today),
+            "yesterday": ps(today - timedelta(days=1), today - timedelta(days=1)),
+            "month": ps(first_this_month, today),
+            "last_month": ps(last_prev_month.replace(day=1), last_prev_month),
+            "year": ps(today.replace(month=1, day=1), today),
+            "total": ps(start, today),
+            "week": ps(monday, today),
+            "last_week": ps(monday - timedelta(days=7), monday - timedelta(days=1)),
         }
+        cal = calendar(today, frac, start, days)
         latest = dict(LATEST)
-    return {"periods": periods, "latest": latest, "nt": is_nt(now.timestamp()), "price": price_now(now.timestamp())}
+    fc = {"month": forecast(periods["month"], first_this_month, month_start(today, -1) - timedelta(days=1), today, frac, start),
+          "year": forecast(periods["year"], date(today.year, 1, 1), date(today.year, 12, 31), today, frac, start)}
+    return {"periods": periods, "calendar": cal, "forecast": fc, "latest": latest,
+            "nt": is_nt(now.timestamp()), "price": price_now(now.timestamp())}
 
 
 # ---------------------------------------------------------------------- polling
@@ -246,6 +305,16 @@ def prometheus_text():
                    ({"period": p, "component": "total"}, round(v["cost_total"], 4))]
     g("shelly_energy_kwh", "Energy per period and tariff (period=total is monotonic since tracking started)", e_rows)
     g("shelly_cost_eur", "Cost per period (total = energy + prorated base fee)", c_rows)
+    ce_rows, cc_rows = [], []
+    for bucket, label, v in s["calendar"]:
+        k = {"bucket": bucket, "label": label}
+        ce_rows += [({**k, "tariff": "ht"}, round(v["ht_kwh"], 4)), ({**k, "tariff": "nt"}, round(v["nt_kwh"], 4))]
+        cc_rows += [({**k, "component": c}, round(v[f], 4))
+                    for c, f in (("ht", "cost_ht"), ("nt", "cost_nt"), ("base", "base"), ("total", "cost_total"))]
+    g("shelly_calendar_energy_kwh", "Energy per calendar day/week/month/year (local time, from the ledger)", ce_rows)
+    g("shelly_calendar_cost_eur", "Cost per calendar day/week/month/year incl. prorated base fee", cc_rows)
+    g("shelly_forecast_cost_eur", "Projected total cost of the current month/year at the usage rate so far",
+      [({"period": p}, round(v, 2)) for p, v in s["forecast"].items() if v is not None])
     return "\n".join(out) + "\n"
 
 
