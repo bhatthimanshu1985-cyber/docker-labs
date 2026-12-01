@@ -47,6 +47,14 @@ CAL_DAYS = env("CALENDAR_DAYS", 62, int)        # how many calendar days/weeks/m
 CAL_WEEKS = env("CALENDAR_WEEKS", 26, int)
 CAL_MONTHS = env("CALENDAR_MONTHS", 24, int)
 HOLIDAY_EXCLUDE = [x.strip() for x in os.environ.get("HOLIDAY_EXCLUDE", "08-15").split(",") if x.strip()]
+# ---- insights: dynamic tariff comparison, CO2, weather (public data, see extdata.py)
+EXT_ENABLED = env("INSIGHTS", "on").lower() not in ("off", "0", "false", "no")
+LAT, LON = env("LATITUDE", 49.4771, float), env("LONGITUDE", 10.9887, float)     # default: Fuerth
+DYN_SURCHARGE = env("DYN_SURCHARGE_CT", 20.0, float) / 100.0   # gross EUR/kWh on top of the spot price (grid fee, levies, tax, margin)
+DYN_VAT = env("DYN_VAT_PERCENT", 19.0, float) / 100.0          # VAT applied to the spot price
+DYN_BASE_FEE_YEAR = env("DYN_BASE_FEE_EUR_YEAR", BASE_FEE_YEAR + 72.0, float)   # grid base fee + supplier monthly fee
+EXT_FILE = env("EXT_FILE", os.path.join(os.path.dirname(STATE_FILE) or ".", "external.json"))
+PROM_URL = env("PROM_URL", "http://prometheus:9090")
 
 log = logging.getLogger("shelly-energy")
 
@@ -60,7 +68,8 @@ for _mmdd in HOLIDAY_EXCLUDE:
             pass
 
 LOCK = threading.Lock()
-STATE = {"last_wh": None, "last_ts": None, "start_date": None, "days": {}}
+STATE = {"last_wh": None, "last_ts": None, "start_date": None, "days": {}, "hours": {}}   # hours: UTC hour epoch -> kWh
+EXT = None   # extdata.ExtData, created in main() when INSIGHTS is on
 LATEST = {"up": 0, "ts": 0, "power": {}, "voltage": {}, "current": {}, "counter_kwh": None, "error": "not polled yet"}
 STOP = threading.Event()
 
@@ -99,6 +108,8 @@ def accrue(t0, t1, kwh):
         part = kwh * (end - t) / total
         day = datetime.fromtimestamp(t, TZ).date().isoformat()
         rec = STATE["days"].setdefault(day, new_day())
+        hk = str(int(t // 3600) * 3600)
+        STATE["hours"][hk] = STATE["hours"].get(hk, 0.0) + part
         if is_nt(t):
             rec["nt_kwh"] += part
             rec["cost_nt"] += part * PRICE_NT
@@ -117,21 +128,60 @@ def parsed_days():
     return [(date.fromisoformat(k), r) for k, r in STATE["days"].items()]
 
 
-def period_sum(a, b, today, frac_today, days=None):
+def insight_days():
+    """Per local day from the hourly ledger + external data:
+    [kWh with known spot price, spot cost EUR (net), kWh with known CO2 intensity, CO2 g, temp sum, temp count]."""
+    out = {}
+    if EXT is None:
+        return out
+    day_of = lambda h: datetime.fromtimestamp(h, TZ).date()
+    for k, kwh in STATE["hours"].items():
+        h = int(k)
+        r = out.setdefault(day_of(h), [0.0, 0.0, 0.0, 0.0, 0.0, 0])
+        p, c = EXT.get("price", h), EXT.co2_at(h)
+        if p is not None:
+            r[0] += kwh
+            r[1] += kwh * p / 1000.0
+        if c is not None:
+            r[2] += kwh
+            r[3] += kwh * c
+    now_h = int(time.time() // 3600) * 3600
+    for h, t in list(EXT.d["temp"].items()):
+        if h <= now_h:
+            r = out.setdefault(day_of(h), [0.0, 0.0, 0.0, 0.0, 0.0, 0])
+            r[4] += t
+            r[5] += 1
+    return out
+
+
+def period_sum(a, b, today, frac_today, days=None, ins=None):
     out = {"ht_kwh": 0.0, "nt_kwh": 0.0, "cost_ht": 0.0, "cost_nt": 0.0}
     for d, r in (days if days is not None else parsed_days()):
         if a <= d <= b:
             for f in out:
                 out[f] += r[f]
-    base = 0.0
+    base = dyn_base = 0.0
+    agg = [0.0, 0.0, 0.0, 0.0, 0.0, 0]
     start = max(a, date.fromisoformat(STATE["start_date"])) if STATE["start_date"] else a
     d = start
     while d <= b:
-        base += BASE_FEE_YEAR / days_in_year(d.year) * (frac_today if d == today else 1.0)
+        share = frac_today if d == today else 1.0
+        base += BASE_FEE_YEAR / days_in_year(d.year) * share
+        dyn_base += DYN_BASE_FEE_YEAR / days_in_year(d.year) * share
+        for i, v in enumerate((ins or {}).get(d, ())):
+            agg[i] += v
         d += timedelta(days=1)
     out["kwh"] = out["ht_kwh"] + out["nt_kwh"]
     out["base"] = base
     out["cost_total"] = out["cost_ht"] + out["cost_nt"] + base
+    # insights: hourly usage profile weights the spot price / CO2 intensity, the ledger gives the amount
+    spot = agg[1] / agg[0] if agg[0] > 0 else None
+    out["spot_avg"] = spot
+    out["dyn_energy"] = out["kwh"] * (spot * (1 + DYN_VAT) + DYN_SURCHARGE) if spot is not None else None
+    out["dyn_base"] = dyn_base
+    out["dyn_total"] = out["dyn_energy"] + dyn_base if spot is not None else None
+    out["co2_kg"] = out["kwh"] * agg[3] / agg[2] / 1000.0 if agg[2] > 0 else None
+    out["temp"] = agg[4] / agg[5] if agg[5] else None
     return out
 
 
@@ -141,29 +191,29 @@ def month_start(d, back=0):
     return date(idx // 12, idx % 12 + 1, 1)
 
 
-def calendar(today, frac, start, days):
+def calendar(today, frac, start, days, ins=None):
     """Exact calendar buckets (local time) from the ledger: (bucket, label, sums), newest first."""
     out = []
     for i in range(CAL_DAYS):
         d = today - timedelta(days=i)
         if d < start:
             break
-        out.append(("day", d.isoformat(), period_sum(d, d, today, frac, days)))
+        out.append(("day", d.isoformat(), period_sum(d, d, today, frac, days, ins)))
     monday = today - timedelta(days=today.weekday())
     for i in range(CAL_WEEKS):
         a = monday - timedelta(weeks=i)
         if a + timedelta(days=6) < start:
             break
         y, w, _ = a.isocalendar()
-        out.append(("week", f"{y}-W{w:02d}", period_sum(a, min(a + timedelta(days=6), today), today, frac, days)))
+        out.append(("week", f"{y}-W{w:02d}", period_sum(a, min(a + timedelta(days=6), today), today, frac, days, ins)))
     for i in range(CAL_MONTHS):
         a = month_start(today, i)
         b = month_start(today, i - 1) - timedelta(days=1)
         if b < start:
             break
-        out.append(("month", a.strftime("%Y-%m"), period_sum(a, min(b, today), today, frac, days)))
+        out.append(("month", a.strftime("%Y-%m"), period_sum(a, min(b, today), today, frac, days, ins)))
     for y in range(today.year, start.year - 1, -1):
-        out.append(("year", str(y), period_sum(date(y, 1, 1), min(date(y, 12, 31), today), today, frac, days)))
+        out.append(("year", str(y), period_sum(date(y, 1, 1), min(date(y, 12, 31), today), today, frac, days, ins)))
     return out
 
 
@@ -189,7 +239,8 @@ def snapshot(now=None):
     start = date.fromisoformat(STATE["start_date"]) if STATE["start_date"] else today
     with LOCK:
         days = parsed_days()
-        ps = lambda a, b: period_sum(a, b, today, frac, days)
+        ins = insight_days()
+        ps = lambda a, b: period_sum(a, b, today, frac, days, ins)
         periods = {
             "today": ps(today, today),
             "yesterday": ps(today - timedelta(days=1), today - timedelta(days=1)),
@@ -200,12 +251,18 @@ def snapshot(now=None):
             "week": ps(monday, today),
             "last_week": ps(monday - timedelta(days=7), monday - timedelta(days=1)),
         }
-        cal = calendar(today, frac, start, days)
+        cal = calendar(today, frac, start, days, ins)
         latest = dict(LATEST)
     fc = {"month": forecast(periods["month"], first_this_month, month_start(today, -1) - timedelta(days=1), today, frac, start),
           "year": forecast(periods["year"], date(today.year, 1, 1), date(today.year, 12, 31), today, frac, start)}
     return {"periods": periods, "calendar": cal, "forecast": fc, "latest": latest,
-            "nt": is_nt(now.timestamp()), "price": price_now(now.timestamp())}
+            "nt": is_nt(now.timestamp()), "price": price_now(now.timestamp()),
+            "ext_now": EXT.now() if EXT else None, "ahead": EXT.ahead(36) if EXT else []}
+
+
+def dyn_price(spot_eur_mwh):
+    """Estimated gross EUR/kWh on a dynamic tariff for a given day-ahead price."""
+    return spot_eur_mwh / 1000.0 * (1 + DYN_VAT) + DYN_SURCHARGE
 
 
 # ---------------------------------------------------------------------- polling
@@ -315,7 +372,43 @@ def prometheus_text():
     g("shelly_calendar_cost_eur", "Cost per calendar day/week/month/year incl. prorated base fee", cc_rows)
     g("shelly_forecast_cost_eur", "Projected total cost of the current month/year at the usage rate so far",
       [({"period": p}, round(v, 2)) for p, v in s["forecast"].items() if v is not None])
+    if EXT is not None:
+        insights_metrics(s, g)
     return "\n".join(out) + "\n"
+
+
+def insights_metrics(s, g):
+    n = s["ext_now"]
+    if n["price"] is not None:
+        g("shelly_spot_price_eur_per_kwh", "Day-ahead wholesale price now (net, bidding zone DE-LU)", [({}, round(n["price"] / 1000, 5))])
+        g("shelly_dyn_price_eur_per_kwh", "Estimated gross price per kWh on a dynamic tariff now", [({}, round(dyn_price(n["price"]), 5))])
+    if n["co2"] is not None:
+        g("shelly_grid_co2_g_per_kwh", "CO2 intensity of German grid electricity now (actual, else forecast)", [({}, round(n["co2"], 1))])
+    if n["temp"] is not None:
+        g("shelly_outdoor_temperature_celsius", "Outdoor temperature now (Open-Meteo)", [({}, round(n["temp"], 1))])
+    rows = lambda key, nd: [({"period": p}, round(v[key], nd)) for p, v in s["periods"].items() if v[key] is not None]
+    g("shelly_dyn_cost_eur", "What the period would have cost on a dynamic tariff (energy + base fee, estimate)", rows("dyn_total", 4))
+    g("shelly_co2_kg", "CO2 emitted for the electricity used in the period", rows("co2_kg", 3))
+    g("shelly_outdoor_temperature_avg_celsius", "Mean outdoor temperature in the period", rows("temp", 2))
+    cal = lambda key, nd: [({"bucket": b, "label": l}, round(v[key], nd)) for b, l, v in s["calendar"] if v[key] is not None]
+    g("shelly_calendar_dyn_cost_eur", "Cost per calendar period on a dynamic tariff (energy + base fee, estimate)", cal("dyn_total", 4))
+    g("shelly_calendar_spot_avg_eur_per_kwh", "Usage-weighted average day-ahead price per calendar period (net)", cal("spot_avg", 5))
+    g("shelly_calendar_co2_kg", "CO2 emitted per calendar period", cal("co2_kg", 3))
+    g("shelly_calendar_temp_celsius", "Mean outdoor temperature per calendar period", cal("temp", 2))
+    slot = lambda h: datetime.fromtimestamp(h, TZ).strftime("%Y-%m-%d %H:00")
+    hx = lambda h: {"slot": slot(h), "x": datetime.fromtimestamp(h, TZ).strftime("%d. %H h")}   # x = short axis label
+    ahead = s["ahead"]
+    g("shelly_ahead_dyn_price_eur_per_kwh", "Dynamic tariff price (estimate) for the coming hours",
+      [(hx(h), round(dyn_price(p), 5)) for h, p, _ in ahead if p is not None])
+    g("shelly_ahead_co2_g_per_kwh", "Grid CO2 intensity forecast for the coming hours", [(hx(h), round(c, 1)) for h, _, c in ahead if c is not None])
+    priced = [(h, p) for h, p, _ in ahead if p is not None]
+    if priced:
+        h, p = min(priced, key=lambda x: x[1])
+        g("shelly_cheapest_hour_dyn_price_eur_per_kwh", "Cheapest coming hour on a dynamic tariff", [({"slot": slot(h)}, round(dyn_price(p), 5))])
+    green = [(h, c) for h, _, c in ahead if c is not None]
+    if green:
+        h, c = min(green, key=lambda x: x[1])
+        g("shelly_greenest_hour_co2_g_per_kwh", "Coming hour with the lowest grid CO2 intensity (forecast)", [({"slot": slot(h)}, round(c, 1))])
 
 
 def prtg_payload():
@@ -376,16 +469,63 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
 
+def backfill_hours():
+    """One-off: rebuild the hourly usage profile for the time before hourly tracking from Prometheus history."""
+    with LOCK:
+        start, first_live = STATE["start_date"], min((int(k) for k in STATE["hours"]), default=None)
+    end = first_live or int(time.time() // 3600) * 3600
+    t0 = int(datetime.fromisoformat(start).replace(tzinfo=TZ).timestamp()) // 3600 * 3600 + 3600 if start else end
+    res = {}
+    if end > t0:
+        q = 'sum(increase(shelly_energy_kwh{period="total"}[1h]))'
+        for a in range(t0, end + 1, 10000 * 3600):
+            r = requests.get(f"{PROM_URL}/api/v1/query_range", timeout=60,
+                             params={"query": q, "start": a, "end": min(end, a + 9999 * 3600), "step": 3600})
+            r.raise_for_status()
+            for series in r.json()["data"]["result"]:
+                for ts, v in series["values"]:
+                    h = int(float(ts)) - 3600          # sample at T = usage in [T-1h, T)
+                    if float(v) >= 0 and (first_live is None or h < first_live):
+                        res[str(h)] = float(v)
+    with LOCK:
+        for k, v in res.items():
+            STATE["hours"].setdefault(k, v)
+        STATE["hours_backfilled"] = True
+    log.info("Hourly profile backfilled from Prometheus: %d hours", len(res))
+
+
+def ext_loop():
+    while not STOP.is_set():
+        with LOCK:
+            start = STATE["start_date"]
+        first = int(datetime.fromisoformat(start).replace(tzinfo=TZ).timestamp()) if start else int(time.time()) - 86400
+        EXT.refresh(first)
+        if not STATE.get("hours_backfilled") and not STOP.wait(30):   # give Prometheus time to start
+            try:
+                backfill_hours()
+            except Exception as e:
+                log.warning("Hourly backfill from Prometheus failed (retrying later): %s", e)
+        STOP.wait(1800)
+
+
 def main():
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     log.info("Shelly %s | HT %.2f ct | NT %.2f ct | base fee %.2f EUR/yr | PRTG push %s",
              SHELLY_URL, PRICE_HT * 100, PRICE_NT * 100, BASE_FEE_YEAR, "on" if PRTG_PUSH_URL else "off")
     load_state()
+    global EXT
+    if EXT_ENABLED:
+        from extdata import ExtData
+        EXT = ExtData(EXT_FILE, LAT, LON, tz=TZ)
+        log.info("Insights on: dynamic tariff = spot x %.2f + %.2f ct, base %.2f EUR/yr; weather at %.3f,%.3f",
+                 1 + DYN_VAT, DYN_SURCHARGE * 100, DYN_BASE_FEE_YEAR, LAT, LON)
     srv = ThreadingHTTPServer(("0.0.0.0", PORT), Handler)
     threads = [threading.Thread(target=srv.serve_forever, daemon=True),
                threading.Thread(target=poll_loop, daemon=True)]
     if PRTG_PUSH_URL:
         threads.append(threading.Thread(target=push_loop, daemon=True))
+    if EXT is not None:
+        threads.append(threading.Thread(target=ext_loop, daemon=True))
     for t in threads:
         t.start()
     signal.signal(signal.SIGTERM, lambda *a: STOP.set())

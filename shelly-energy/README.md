@@ -40,6 +40,7 @@ guide from an empty machine to a working system, including PRTG and restoring th
 | Path | Purpose |
 |---|---|
 | `exporter/app.py` | the exporter: tariff logic, ledger, Prometheus metrics, PRTG JSON/push |
+| `exporter/extdata.py` | fetches and caches day-ahead prices, grid CO₂ and outdoor temperature |
 | `docker-compose.yml`, `.env.example` | stack definition and settings template |
 | `prometheus/`, `grafana/` | scrape config; provisioned datasource + dashboard JSON |
 | `backup.sh` | backs up ledger, `.env`, Prometheus and Grafana volumes |
@@ -61,6 +62,27 @@ Day / week / month / year figures come from the exporter's ledger (`shelly_calen
 are published: `CALENDAR_DAYS` (62), `CALENDAR_WEEKS` (26), `CALENDAR_MONTHS` (24) in `.env`.
 `shelly_forecast_cost_eur{period="month"|"year"}` = energy cost so far extrapolated to the full period + full
 base fee. The PRTG channels are unchanged.
+
+## Insights: dynamic tariff, CO₂, weather
+
+The exporter also records usage **per clock hour** (`hours` in `state.json`; on the first start after the
+update it rebuilds the hourly profile of the past from Prometheus) and matches it with free public data,
+cached in `data/external.json`:
+
+| Data | Source | Used for |
+|---|---|---|
+| Day-ahead price DE-LU (15 min → hourly) | [Energy-Charts](https://energy-charts.info) (Fraunhofer ISE; data Bundesnetzagentur / SMARD.de, CC BY 4.0) | what your usage would cost on a dynamic tariff (Tibber, Octopus, …), price for the coming ~36 h, cheapest hour |
+| CO₂ intensity of German grid power | Energy-Charts | kg CO₂ per day/week/month, your usage-weighted g/kWh, greenest hour |
+| Outdoor temperature | [Open-Meteo](https://open-meteo.com) (CC BY 4.0) | energy vs. temperature per day, average °C per month |
+
+Dynamic price per kWh = spot × (1 + `DYN_VAT_PERCENT`) + `DYN_SURCHARGE_CT`, plus `DYN_BASE_FEE_EUR_YEAR`
+prorated — an **estimate**: put the numbers of a real offer for your address into `.env`. Spot price and CO₂
+are weighted with your hourly usage; the kWh amount comes from the ledger. Metrics: `shelly_dyn_cost_eur`,
+`shelly_co2_kg`, `shelly_outdoor_temperature_avg_celsius` (per period), `shelly_calendar_dyn_cost_eur`,
+`shelly_calendar_co2_kg`, `shelly_calendar_temp_celsius`, `shelly_calendar_spot_avg_eur_per_kwh` (per calendar
+bucket), `shelly_ahead_dyn_price_eur_per_kwh{slot}`, `shelly_ahead_co2_g_per_kwh{slot}` and the current
+`shelly_spot_price_eur_per_kwh`, `shelly_dyn_price_eur_per_kwh`, `shelly_grid_co2_g_per_kwh`,
+`shelly_outdoor_temperature_celsius`. Without internet access these are simply missing; everything else keeps working.
 
 ## Tariff times used (Infra Fürth price sheet)
 

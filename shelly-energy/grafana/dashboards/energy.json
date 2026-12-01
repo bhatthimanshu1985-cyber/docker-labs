@@ -2074,6 +2074,39 @@
      "instant": true,
      "range": false,
      "format": "table"
+    },
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "sum by (label) (shelly_calendar_dyn_cost_eur{bucket=\"month\"})",
+     "refId": "J",
+     "instant": true,
+     "range": false,
+     "format": "table"
+    },
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "sum by (label) (shelly_calendar_co2_kg{bucket=\"month\"})",
+     "refId": "K",
+     "instant": true,
+     "range": false,
+     "format": "table"
+    },
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "sum by (label) (shelly_calendar_temp_celsius{bucket=\"month\"})",
+     "refId": "L",
+     "instant": true,
+     "range": false,
+     "format": "table"
     }
    ],
    "transformations": [
@@ -2096,7 +2129,9 @@
      "id": "organize",
      "options": {
       "excludeByName": {
-       "Time": true
+       "Time": true,
+       "Value #D": true,
+       "Value #E": true
       },
       "renameByName": {
        "label": "Month",
@@ -2108,7 +2143,10 @@
        "Value #F": "Base fee €",
        "Value #G": "Total €",
        "Value #H": "Avg €/kWh",
-       "Value #I": "NT share"
+       "Value #I": "NT share",
+       "Value #J": "Dynamic €",
+       "Value #K": "CO₂",
+       "Value #L": "Avg °C"
       }
      }
     }
@@ -2116,7 +2154,8 @@
    "fieldConfig": {
     "defaults": {
      "custom": {
-      "align": "right"
+      "align": "right",
+      "minWidth": 70
      }
     },
     "overrides": [
@@ -2261,6 +2300,54 @@
        {
         "id": "decimals",
         "value": 0
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "Dynamic €"
+      },
+      "properties": [
+       {
+        "id": "unit",
+        "value": "currencyEUR"
+       },
+       {
+        "id": "decimals",
+        "value": 2
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "CO₂"
+      },
+      "properties": [
+       {
+        "id": "unit",
+        "value": "masskg"
+       },
+       {
+        "id": "decimals",
+        "value": 1
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "Avg °C"
+      },
+      "properties": [
+       {
+        "id": "unit",
+        "value": "celsius"
+       },
+       {
+        "id": "decimals",
+        "value": 1
        }
       ]
      },
@@ -2429,6 +2516,39 @@
      "instant": true,
      "range": false,
      "format": "table"
+    },
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "sum by (label) (shelly_calendar_dyn_cost_eur{bucket=\"year\"})",
+     "refId": "J",
+     "instant": true,
+     "range": false,
+     "format": "table"
+    },
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "sum by (label) (shelly_calendar_co2_kg{bucket=\"year\"})",
+     "refId": "K",
+     "instant": true,
+     "range": false,
+     "format": "table"
+    },
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "sum by (label) (shelly_calendar_temp_celsius{bucket=\"year\"})",
+     "refId": "L",
+     "instant": true,
+     "range": false,
+     "format": "table"
     }
    ],
    "transformations": [
@@ -2451,7 +2571,9 @@
      "id": "organize",
      "options": {
       "excludeByName": {
-       "Time": true
+       "Time": true,
+       "Value #D": true,
+       "Value #E": true
       },
       "renameByName": {
        "label": "Year",
@@ -2463,7 +2585,10 @@
        "Value #F": "Base fee €",
        "Value #G": "Total €",
        "Value #H": "Avg €/kWh",
-       "Value #I": "NT share"
+       "Value #I": "NT share",
+       "Value #J": "Dynamic €",
+       "Value #K": "CO₂",
+       "Value #L": "Avg °C"
       }
      }
     }
@@ -2471,7 +2596,8 @@
    "fieldConfig": {
     "defaults": {
      "custom": {
-      "align": "right"
+      "align": "right",
+      "minWidth": 70
      }
     },
     "overrides": [
@@ -2622,6 +2748,54 @@
      {
       "matcher": {
        "id": "byName",
+       "options": "Dynamic €"
+      },
+      "properties": [
+       {
+        "id": "unit",
+        "value": "currencyEUR"
+       },
+       {
+        "id": "decimals",
+        "value": 2
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "CO₂"
+      },
+      "properties": [
+       {
+        "id": "unit",
+        "value": "masskg"
+       },
+       {
+        "id": "decimals",
+        "value": 1
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "Avg °C"
+      },
+      "properties": [
+       {
+        "id": "unit",
+        "value": "celsius"
+       },
+       {
+        "id": "decimals",
+        "value": 1
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
        "options": "Total €"
       },
       "properties": [
@@ -2674,7 +2848,7 @@
   {
    "id": 31,
    "type": "row",
-   "title": "Grid",
+   "title": "Dynamic tariff check (estimate)",
    "collapsed": false,
    "gridPos": {
     "x": 0,
@@ -2686,6 +2860,1604 @@
   },
   {
    "id": 32,
+   "type": "stat",
+   "title": "Spot price now",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 69,
+    "w": 4,
+    "h": 4
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "shelly_spot_price_eur_per_kwh",
+     "refId": "A",
+     "instant": true
+    }
+   ],
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ]
+    },
+    "colorMode": "value",
+    "graphMode": "none",
+    "textMode": "value"
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "currencyEUR",
+     "color": {
+      "mode": "fixed",
+      "fixedColor": "purple"
+     },
+     "mappings": [],
+     "decimals": 4
+    },
+    "overrides": []
+   },
+   "description": "Day-ahead wholesale price DE-LU for the current hour, net (Energy-Charts / SMARD)"
+  },
+  {
+   "id": 33,
+   "type": "stat",
+   "title": "Dynamic price now",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 4,
+    "y": 69,
+    "w": 4,
+    "h": 4
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "shelly_dyn_price_eur_per_kwh",
+     "refId": "A",
+     "instant": true
+    }
+   ],
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ]
+    },
+    "colorMode": "value",
+    "graphMode": "none",
+    "textMode": "value"
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "currencyEUR",
+     "color": {
+      "mode": "fixed",
+      "fixedColor": "purple"
+     },
+     "mappings": [],
+     "decimals": 4
+    },
+    "overrides": []
+   },
+   "description": "Spot price + VAT + DYN_SURCHARGE_CT (grid fee, levies, tax, supplier margin) - set your real offer in .env"
+  },
+  {
+   "id": 34,
+   "type": "stat",
+   "title": "Cheapest hour (next 36 h)",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 8,
+    "y": 69,
+    "w": 4,
+    "h": 4
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "shelly_cheapest_hour_dyn_price_eur_per_kwh",
+     "refId": "A",
+     "instant": true
+    }
+   ],
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ]
+    },
+    "colorMode": "value",
+    "graphMode": "none",
+    "textMode": "value_and_name"
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "currencyEUR",
+     "color": {
+      "mode": "fixed",
+      "fixedColor": "green"
+     },
+     "mappings": [],
+     "decimals": 4,
+     "displayName": "${__field.labels.slot}"
+    },
+    "overrides": []
+   }
+  },
+  {
+   "id": 35,
+   "type": "stat",
+   "title": "Month on dynamic",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 12,
+    "y": 69,
+    "w": 4,
+    "h": 4
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "shelly_dyn_cost_eur{period=\"month\"}",
+     "refId": "A",
+     "instant": true
+    }
+   ],
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ]
+    },
+    "colorMode": "value",
+    "graphMode": "none",
+    "textMode": "value"
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "currencyEUR",
+     "color": {
+      "mode": "fixed",
+      "fixedColor": "purple"
+     },
+     "mappings": [],
+     "decimals": 2
+    },
+    "overrides": []
+   },
+   "description": "What this month would have cost on a dynamic tariff with your hourly usage (energy + base fee)"
+  },
+  {
+   "id": 36,
+   "type": "stat",
+   "title": "Month: dynamic minus yours",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 16,
+    "y": 69,
+    "w": 4,
+    "h": 4
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "sum(shelly_dyn_cost_eur{period=\"month\"}) - sum(shelly_cost_eur{period=\"month\",component=\"total\"})",
+     "refId": "A",
+     "instant": true
+    }
+   ],
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ]
+    },
+    "colorMode": "value",
+    "graphMode": "none",
+    "textMode": "value"
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "currencyEUR",
+     "color": {
+      "mode": "thresholds"
+     },
+     "mappings": [],
+     "decimals": 2,
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "red",
+        "value": null
+       },
+       {
+        "color": "green",
+        "value": 0
+       }
+      ]
+     }
+    },
+    "overrides": []
+   },
+   "description": "Positive (green) = your fixed HT/NT tariff was cheaper by this amount; negative (red) = dynamic would have saved money"
+  },
+  {
+   "id": 37,
+   "type": "stat",
+   "title": "Last month: dynamic minus yours",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 20,
+    "y": 69,
+    "w": 4,
+    "h": 4
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "sum(shelly_dyn_cost_eur{period=\"last_month\"}) - sum(shelly_cost_eur{period=\"last_month\",component=\"total\"})",
+     "refId": "A",
+     "instant": true
+    }
+   ],
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ]
+    },
+    "colorMode": "value",
+    "graphMode": "none",
+    "textMode": "value"
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "currencyEUR",
+     "color": {
+      "mode": "thresholds"
+     },
+     "mappings": [],
+     "decimals": 2,
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "red",
+        "value": null
+       },
+       {
+        "color": "green",
+        "value": 0
+       }
+      ]
+     }
+    },
+    "overrides": []
+   },
+   "description": "Positive (green) = your fixed HT/NT tariff was cheaper by this amount; negative (red) = dynamic would have saved money"
+  },
+  {
+   "id": 38,
+   "type": "barchart",
+   "title": "Your tariff vs dynamic tariff per month",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 73,
+    "w": 12,
+    "h": 8
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "label_replace(sum by (label) (shelly_calendar_cost_eur{bucket=\"month\",component=\"total\"}), \"x\", \"$2/$1\", \"label\", \"(\\\\d{4})-(\\\\d{2})\")",
+     "refId": "A",
+     "instant": true,
+     "range": false,
+     "format": "table"
+    },
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "label_replace(sum by (label) (shelly_calendar_dyn_cost_eur{bucket=\"month\"}), \"x\", \"$2/$1\", \"label\", \"(\\\\d{4})-(\\\\d{2})\")",
+     "refId": "B",
+     "instant": true,
+     "range": false,
+     "format": "table"
+    }
+   ],
+   "transformations": [
+    {
+     "id": "merge",
+     "options": {}
+    },
+    {
+     "id": "sortBy",
+     "options": {
+      "sort": [
+       {
+        "field": "label",
+        "desc": true
+       }
+      ]
+     }
+    },
+    {
+     "id": "limit",
+     "options": {
+      "limitField": 13
+     }
+    },
+    {
+     "id": "sortBy",
+     "options": {
+      "sort": [
+       {
+        "field": "label",
+        "desc": false
+       }
+      ]
+     }
+    },
+    {
+     "id": "organize",
+     "options": {
+      "excludeByName": {
+       "Time": true,
+       "label": true
+      },
+      "renameByName": {
+       "Value #A": "Your tariff",
+       "Value #B": "Dynamic (estimate)"
+      }
+     }
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "currencyEUR",
+     "decimals": 2,
+     "custom": {
+      "fillOpacity": 85,
+      "lineWidth": 0
+     }
+    },
+    "overrides": [
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "Your tariff"
+      },
+      "properties": [
+       {
+        "id": "color",
+        "value": {
+         "mode": "fixed",
+         "fixedColor": "orange"
+        }
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "Dynamic (estimate)"
+      },
+      "properties": [
+       {
+        "id": "color",
+        "value": {
+         "mode": "fixed",
+         "fixedColor": "purple"
+        }
+       }
+      ]
+     }
+    ]
+   },
+   "options": {
+    "xField": "x",
+    "stacking": "none",
+    "showValue": "never",
+    "barWidth": 0.85,
+    "groupWidth": 0.75,
+    "xTickLabelRotation": 0,
+    "xTickLabelSpacing": 0,
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom",
+     "calcs": [
+      "sum"
+     ]
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "none"
+    }
+   }
+  },
+  {
+   "id": 39,
+   "type": "barchart",
+   "title": "Your tariff vs dynamic tariff per day (last 31 days)",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 12,
+    "y": 73,
+    "w": 12,
+    "h": 8
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "label_replace(sum by (label) (shelly_calendar_cost_eur{bucket=\"day\",component=\"total\"}), \"x\", \"$3.$2.\", \"label\", \"(\\\\d{4})-(\\\\d{2})-(\\\\d{2})\")",
+     "refId": "A",
+     "instant": true,
+     "range": false,
+     "format": "table"
+    },
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "label_replace(sum by (label) (shelly_calendar_dyn_cost_eur{bucket=\"day\"}), \"x\", \"$3.$2.\", \"label\", \"(\\\\d{4})-(\\\\d{2})-(\\\\d{2})\")",
+     "refId": "B",
+     "instant": true,
+     "range": false,
+     "format": "table"
+    }
+   ],
+   "transformations": [
+    {
+     "id": "merge",
+     "options": {}
+    },
+    {
+     "id": "sortBy",
+     "options": {
+      "sort": [
+       {
+        "field": "label",
+        "desc": true
+       }
+      ]
+     }
+    },
+    {
+     "id": "limit",
+     "options": {
+      "limitField": 31
+     }
+    },
+    {
+     "id": "sortBy",
+     "options": {
+      "sort": [
+       {
+        "field": "label",
+        "desc": false
+       }
+      ]
+     }
+    },
+    {
+     "id": "organize",
+     "options": {
+      "excludeByName": {
+       "Time": true,
+       "label": true
+      },
+      "renameByName": {
+       "Value #A": "Your tariff",
+       "Value #B": "Dynamic (estimate)"
+      }
+     }
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "currencyEUR",
+     "decimals": 2,
+     "custom": {
+      "fillOpacity": 85,
+      "lineWidth": 0
+     }
+    },
+    "overrides": [
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "Your tariff"
+      },
+      "properties": [
+       {
+        "id": "color",
+        "value": {
+         "mode": "fixed",
+         "fixedColor": "orange"
+        }
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "Dynamic (estimate)"
+      },
+      "properties": [
+       {
+        "id": "color",
+        "value": {
+         "mode": "fixed",
+         "fixedColor": "purple"
+        }
+       }
+      ]
+     }
+    ]
+   },
+   "options": {
+    "xField": "x",
+    "stacking": "none",
+    "showValue": "never",
+    "barWidth": 0.85,
+    "groupWidth": 0.75,
+    "xTickLabelRotation": -45,
+    "xTickLabelSpacing": 0,
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom",
+     "calcs": [
+      "sum"
+     ]
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "none"
+    }
+   }
+  },
+  {
+   "id": 40,
+   "type": "barchart",
+   "title": "Dynamic price for the coming hours (estimate)",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 81,
+    "w": 24,
+    "h": 7
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "shelly_ahead_dyn_price_eur_per_kwh",
+     "refId": "A",
+     "instant": true,
+     "range": false,
+     "format": "table"
+    }
+   ],
+   "transformations": [
+    {
+     "id": "sortBy",
+     "options": {
+      "sort": [
+       {
+        "field": "slot"
+       }
+      ]
+     }
+    },
+    {
+     "id": "organize",
+     "options": {
+      "excludeByName": {
+       "Time": true,
+       "slot": true,
+       "__name__": true,
+       "instance": true,
+       "job": true
+      },
+      "renameByName": {
+       "Value": "price"
+      }
+     }
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "currencyEUR",
+     "decimals": 3,
+     "color": {
+      "mode": "thresholds"
+     },
+     "thresholds": {
+      "mode": "percentage",
+      "steps": [
+       {
+        "color": "green",
+        "value": null
+       },
+       {
+        "color": "#EAB839",
+        "value": 34
+       },
+       {
+        "color": "red",
+        "value": 67
+       }
+      ]
+     },
+     "custom": {
+      "fillOpacity": 85,
+      "lineWidth": 0
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "xField": "x",
+    "colorByField": "price",
+    "showValue": "never",
+    "barWidth": 0.9,
+    "xTickLabelRotation": -45,
+    "xTickLabelSpacing": 0,
+    "legend": {
+     "showLegend": false
+    },
+    "tooltip": {
+     "mode": "single"
+    }
+   }
+  },
+  {
+   "id": 41,
+   "type": "row",
+   "title": "CO₂",
+   "collapsed": false,
+   "gridPos": {
+    "x": 0,
+    "y": 89,
+    "w": 24,
+    "h": 1
+   },
+   "panels": []
+  },
+  {
+   "id": 42,
+   "type": "stat",
+   "title": "Grid CO₂ now",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 90,
+    "w": 4,
+    "h": 4
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "shelly_grid_co2_g_per_kwh",
+     "refId": "A",
+     "instant": true
+    }
+   ],
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ]
+    },
+    "colorMode": "value",
+    "graphMode": "none",
+    "textMode": "value"
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "none",
+     "color": {
+      "mode": "fixed",
+      "fixedColor": "purple"
+     },
+     "mappings": [],
+     "decimals": 0
+    },
+    "overrides": []
+   },
+   "description": "g CO₂ per kWh of German grid electricity (Energy-Charts); actual values lag a few hours, then the forecast is used"
+  },
+  {
+   "id": 43,
+   "type": "stat",
+   "title": "Greenest hour today",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 4,
+    "y": 90,
+    "w": 4,
+    "h": 4
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "shelly_greenest_hour_co2_g_per_kwh",
+     "refId": "A",
+     "instant": true
+    }
+   ],
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ]
+    },
+    "colorMode": "value",
+    "graphMode": "none",
+    "textMode": "value_and_name"
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "none",
+     "color": {
+      "mode": "fixed",
+      "fixedColor": "green"
+     },
+     "mappings": [],
+     "decimals": 0,
+     "displayName": "${__field.labels.slot}"
+    },
+    "overrides": []
+   }
+  },
+  {
+   "id": 44,
+   "type": "stat",
+   "title": "Today CO₂",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 8,
+    "y": 90,
+    "w": 4,
+    "h": 4
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "shelly_co2_kg{period=\"today\"}",
+     "refId": "A",
+     "instant": true
+    }
+   ],
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ]
+    },
+    "colorMode": "value",
+    "graphMode": "none",
+    "textMode": "value"
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "masskg",
+     "color": {
+      "mode": "fixed",
+      "fixedColor": "#8e8e8e"
+     },
+     "mappings": [],
+     "decimals": 2
+    },
+    "overrides": []
+   }
+  },
+  {
+   "id": 45,
+   "type": "stat",
+   "title": "Month CO₂",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 12,
+    "y": 90,
+    "w": 4,
+    "h": 4
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "shelly_co2_kg{period=\"month\"}",
+     "refId": "A",
+     "instant": true
+    }
+   ],
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ]
+    },
+    "colorMode": "value",
+    "graphMode": "none",
+    "textMode": "value"
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "masskg",
+     "color": {
+      "mode": "fixed",
+      "fixedColor": "#8e8e8e"
+     },
+     "mappings": [],
+     "decimals": 1
+    },
+    "overrides": []
+   }
+  },
+  {
+   "id": 46,
+   "type": "stat",
+   "title": "Year CO₂",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 16,
+    "y": 90,
+    "w": 4,
+    "h": 4
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "shelly_co2_kg{period=\"year\"}",
+     "refId": "A",
+     "instant": true
+    }
+   ],
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ]
+    },
+    "colorMode": "value",
+    "graphMode": "none",
+    "textMode": "value"
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "masskg",
+     "color": {
+      "mode": "fixed",
+      "fixedColor": "#8e8e8e"
+     },
+     "mappings": [],
+     "decimals": 0
+    },
+    "overrides": []
+   }
+  },
+  {
+   "id": 47,
+   "type": "stat",
+   "title": "Your avg g CO₂/kWh (month)",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 20,
+    "y": 90,
+    "w": 4,
+    "h": 4
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "sum(shelly_co2_kg{period=\"month\"}) / sum(shelly_energy_kwh{period=\"month\"}) * 1000",
+     "refId": "A",
+     "instant": true
+    }
+   ],
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ]
+    },
+    "colorMode": "value",
+    "graphMode": "none",
+    "textMode": "value"
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "none",
+     "color": {
+      "mode": "fixed",
+      "fixedColor": "#8e8e8e"
+     },
+     "mappings": [],
+     "decimals": 0
+    },
+    "overrides": []
+   },
+   "description": "Usage-weighted grid intensity: lower than the grid average means you use power in greener hours"
+  },
+  {
+   "id": 48,
+   "type": "barchart",
+   "title": "CO₂ per day (last 31 days)",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 94,
+    "w": 12,
+    "h": 8
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "label_replace(sum by (label) (shelly_calendar_co2_kg{bucket=\"day\"}), \"x\", \"$3.$2.\", \"label\", \"(\\\\d{4})-(\\\\d{2})-(\\\\d{2})\")",
+     "refId": "A",
+     "instant": true,
+     "range": false,
+     "format": "table"
+    }
+   ],
+   "transformations": [
+    {
+     "id": "merge",
+     "options": {}
+    },
+    {
+     "id": "sortBy",
+     "options": {
+      "sort": [
+       {
+        "field": "label",
+        "desc": true
+       }
+      ]
+     }
+    },
+    {
+     "id": "limit",
+     "options": {
+      "limitField": 31
+     }
+    },
+    {
+     "id": "sortBy",
+     "options": {
+      "sort": [
+       {
+        "field": "label",
+        "desc": false
+       }
+      ]
+     }
+    },
+    {
+     "id": "organize",
+     "options": {
+      "excludeByName": {
+       "Time": true,
+       "label": true
+      },
+      "renameByName": {
+       "Value #A": "CO₂",
+       "Value": "CO₂"
+      }
+     }
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "masskg",
+     "decimals": 2,
+     "custom": {
+      "fillOpacity": 85,
+      "lineWidth": 0
+     }
+    },
+    "overrides": [
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "CO₂"
+      },
+      "properties": [
+       {
+        "id": "color",
+        "value": {
+         "mode": "fixed",
+         "fixedColor": "#8e8e8e"
+        }
+       }
+      ]
+     }
+    ]
+   },
+   "options": {
+    "xField": "x",
+    "stacking": "none",
+    "showValue": "never",
+    "barWidth": 0.85,
+    "groupWidth": 0.75,
+    "xTickLabelRotation": -45,
+    "xTickLabelSpacing": 0,
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom",
+     "calcs": [
+      "sum"
+     ]
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "none"
+    }
+   }
+  },
+  {
+   "id": 49,
+   "type": "barchart",
+   "title": "CO₂ per month",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 12,
+    "y": 94,
+    "w": 12,
+    "h": 8
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "label_replace(sum by (label) (shelly_calendar_co2_kg{bucket=\"month\"}), \"x\", \"$2/$1\", \"label\", \"(\\\\d{4})-(\\\\d{2})\")",
+     "refId": "A",
+     "instant": true,
+     "range": false,
+     "format": "table"
+    }
+   ],
+   "transformations": [
+    {
+     "id": "merge",
+     "options": {}
+    },
+    {
+     "id": "sortBy",
+     "options": {
+      "sort": [
+       {
+        "field": "label",
+        "desc": true
+       }
+      ]
+     }
+    },
+    {
+     "id": "limit",
+     "options": {
+      "limitField": 13
+     }
+    },
+    {
+     "id": "sortBy",
+     "options": {
+      "sort": [
+       {
+        "field": "label",
+        "desc": false
+       }
+      ]
+     }
+    },
+    {
+     "id": "organize",
+     "options": {
+      "excludeByName": {
+       "Time": true,
+       "label": true
+      },
+      "renameByName": {
+       "Value #A": "CO₂",
+       "Value": "CO₂"
+      }
+     }
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "masskg",
+     "decimals": 2,
+     "custom": {
+      "fillOpacity": 85,
+      "lineWidth": 0
+     }
+    },
+    "overrides": [
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "CO₂"
+      },
+      "properties": [
+       {
+        "id": "color",
+        "value": {
+         "mode": "fixed",
+         "fixedColor": "#8e8e8e"
+        }
+       }
+      ]
+     }
+    ]
+   },
+   "options": {
+    "xField": "x",
+    "stacking": "none",
+    "showValue": "never",
+    "barWidth": 0.85,
+    "groupWidth": 0.75,
+    "xTickLabelRotation": 0,
+    "xTickLabelSpacing": 0,
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom",
+     "calcs": [
+      "sum"
+     ]
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "none"
+    }
+   }
+  },
+  {
+   "id": 50,
+   "type": "row",
+   "title": "Weather",
+   "collapsed": false,
+   "gridPos": {
+    "x": 0,
+    "y": 103,
+    "w": 24,
+    "h": 1
+   },
+   "panels": []
+  },
+  {
+   "id": 51,
+   "type": "stat",
+   "title": "Outdoor now",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 104,
+    "w": 4,
+    "h": 4
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "shelly_outdoor_temperature_celsius",
+     "refId": "A",
+     "instant": true
+    }
+   ],
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ]
+    },
+    "colorMode": "value",
+    "graphMode": "none",
+    "textMode": "value"
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "celsius",
+     "color": {
+      "mode": "fixed",
+      "fixedColor": "text"
+     },
+     "mappings": [],
+     "decimals": 1
+    },
+    "overrides": []
+   }
+  },
+  {
+   "id": 52,
+   "type": "stat",
+   "title": "Today avg",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 108,
+    "w": 4,
+    "h": 4
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "shelly_outdoor_temperature_avg_celsius{period=\"today\"}",
+     "refId": "A",
+     "instant": true
+    }
+   ],
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ]
+    },
+    "colorMode": "value",
+    "graphMode": "none",
+    "textMode": "value"
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "celsius",
+     "color": {
+      "mode": "fixed",
+      "fixedColor": "text"
+     },
+     "mappings": [],
+     "decimals": 1
+    },
+    "overrides": []
+   }
+  },
+  {
+   "id": 53,
+   "type": "stat",
+   "title": "Month avg",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 112,
+    "w": 4,
+    "h": 4
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "shelly_outdoor_temperature_avg_celsius{period=\"month\"}",
+     "refId": "A",
+     "instant": true
+    }
+   ],
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ]
+    },
+    "colorMode": "value",
+    "graphMode": "none",
+    "textMode": "value"
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "celsius",
+     "color": {
+      "mode": "fixed",
+      "fixedColor": "text"
+     },
+     "mappings": [],
+     "decimals": 1
+    },
+    "overrides": []
+   }
+  },
+  {
+   "id": 54,
+   "type": "barchart",
+   "title": "Energy and outdoor temperature per day (last 31 days)",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 4,
+    "y": 104,
+    "w": 20,
+    "h": 12
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "label_replace(sum by (label) (shelly_calendar_energy_kwh{bucket=\"day\"}), \"x\", \"$3.$2.\", \"label\", \"(\\\\d{4})-(\\\\d{2})-(\\\\d{2})\")",
+     "refId": "A",
+     "instant": true,
+     "range": false,
+     "format": "table"
+    },
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "label_replace(sum by (label) (shelly_calendar_temp_celsius{bucket=\"day\"}), \"x\", \"$3.$2.\", \"label\", \"(\\\\d{4})-(\\\\d{2})-(\\\\d{2})\")",
+     "refId": "B",
+     "instant": true,
+     "range": false,
+     "format": "table"
+    }
+   ],
+   "transformations": [
+    {
+     "id": "merge",
+     "options": {}
+    },
+    {
+     "id": "sortBy",
+     "options": {
+      "sort": [
+       {
+        "field": "label",
+        "desc": true
+       }
+      ]
+     }
+    },
+    {
+     "id": "limit",
+     "options": {
+      "limitField": 31
+     }
+    },
+    {
+     "id": "sortBy",
+     "options": {
+      "sort": [
+       {
+        "field": "label",
+        "desc": false
+       }
+      ]
+     }
+    },
+    {
+     "id": "organize",
+     "options": {
+      "excludeByName": {
+       "Time": true,
+       "label": true
+      },
+      "renameByName": {
+       "Value #A": "kWh",
+       "Value #B": "°C"
+      }
+     }
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "kwatth",
+     "decimals": 2,
+     "custom": {
+      "fillOpacity": 85,
+      "lineWidth": 0
+     }
+    },
+    "overrides": [
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "kWh"
+      },
+      "properties": [
+       {
+        "id": "color",
+        "value": {
+         "mode": "fixed",
+         "fixedColor": "blue"
+        }
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "°C"
+      },
+      "properties": [
+       {
+        "id": "color",
+        "value": {
+         "mode": "fixed",
+         "fixedColor": "#FF9830"
+        }
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "°C"
+      },
+      "properties": [
+       {
+        "id": "unit",
+        "value": "celsius"
+       },
+       {
+        "id": "custom.axisPlacement",
+        "value": "right"
+       },
+       {
+        "id": "decimals",
+        "value": 1
+       }
+      ]
+     }
+    ]
+   },
+   "options": {
+    "xField": "x",
+    "stacking": "none",
+    "showValue": "never",
+    "barWidth": 0.85,
+    "groupWidth": 0.75,
+    "xTickLabelRotation": -45,
+    "xTickLabelSpacing": 0,
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom",
+     "calcs": []
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "none"
+    }
+   }
+  },
+  {
+   "id": 55,
+   "type": "row",
+   "title": "Grid",
+   "collapsed": false,
+   "gridPos": {
+    "x": 0,
+    "y": 117,
+    "w": 24,
+    "h": 1
+   },
+   "panels": []
+  },
+  {
+   "id": 56,
    "type": "timeseries",
    "title": "Voltage",
    "datasource": {
@@ -2694,7 +4466,7 @@
    },
    "gridPos": {
     "x": 0,
-    "y": 69,
+    "y": 118,
     "w": 12,
     "h": 7
    },
@@ -2739,7 +4511,7 @@
    }
   },
   {
-   "id": 33,
+   "id": 57,
    "type": "timeseries",
    "title": "Current",
    "datasource": {
@@ -2748,7 +4520,7 @@
    },
    "gridPos": {
     "x": 12,
-    "y": 69,
+    "y": 118,
     "w": 12,
     "h": 7
    },

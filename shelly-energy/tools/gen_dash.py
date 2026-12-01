@@ -109,22 +109,83 @@ def table(title, bucket, x, y, w, h, first_col):
     q = [e('tariff="ht"'), e('tariff="nt"'), e('tariff=~"ht|nt"'),
          c('component="ht"'), c('component="nt"'), c('component="base"'), c('component="total"'),
          c('component=~"ht|nt"') + " / " + e('tariff=~"ht|nt"'),
-         e('tariff="nt"') + " / " + e('tariff=~"ht|nt"')]
+         e('tariff="nt"') + " / " + e('tariff=~"ht|nt"'),
+         f'sum by (label) (shelly_calendar_dyn_cost_eur{{bucket="{bucket}"}})',
+         f'sum by (label) (shelly_calendar_co2_kg{{bucket="{bucket}"}})',
+         f'sum by (label) (shelly_calendar_temp_celsius{{bucket="{bucket}"}})']
     names = {"label": first_col, "Value #A": "HT kWh", "Value #B": "NT kWh", "Value #C": "Total kWh", "Value #D": "HT €",
-             "Value #E": "NT €", "Value #F": "Base fee €", "Value #G": "Total €", "Value #H": "Avg €/kWh", "Value #I": "NT share"}
-    targets, transforms = merged(q, sort_desc=True, rename=names, hide=("Time",))
+             "Value #E": "NT €", "Value #F": "Base fee €", "Value #G": "Total €", "Value #H": "Avg €/kWh", "Value #I": "NT share",
+             "Value #J": "Dynamic €", "Value #K": "CO₂", "Value #L": "Avg °C"}
+    targets, transforms = merged(q, sort_desc=True, rename=names, hide=("Time", "Value #D", "Value #E"))   # HT €/NT € hidden to fit
     unit = lambda col, u, d: {"matcher": {"id": "byName", "options": col}, "properties": [{"id": "unit", "value": u}, {"id": "decimals", "value": d}]}
     ov = [unit(c, "kwatth", 1) for c in ("HT kWh", "NT kWh", "Total kWh")] + \
          [unit(c, "currencyEUR", 2) for c in ("HT €", "NT €", "Base fee €", "Total €")] + \
          [unit("Avg €/kWh", "currencyEUR", 4), unit("NT share", "percentunit", 0),
+          unit("Dynamic €", "currencyEUR", 2), unit("CO₂", "masskg", 1), unit("Avg °C", "celsius", 1),
           {"matcher": {"id": "byName", "options": "Total €"},
            "properties": [{"id": "custom.cellOptions", "value": {"type": "color-text"}}, {"id": "color", "value": {"mode": "fixed", "fixedColor": "orange"}}]},
           {"matcher": {"id": "byName", "options": "Total kWh"},
            "properties": [{"id": "custom.cellOptions", "value": {"type": "color-text"}}, {"id": "color", "value": {"mode": "fixed", "fixedColor": "blue"}}]}]
     return {"id": nid(), "type": "table", "title": title, "datasource": DS, "gridPos": {"x": x, "y": y, "w": w, "h": h},
             "targets": targets, "transformations": transforms,
-            "fieldConfig": {"defaults": {"custom": {"align": "right"}}, "overrides": ov},
+            "fieldConfig": {"defaults": {"custom": {"align": "right", "minWidth": 70}}, "overrides": ov},
             "options": {"showHeader": True, "cellHeight": "sm", "footer": {"show": False}}}
+
+
+def named_stat(title, expr, x, y, unit, decimals, color_):
+    """Stat that shows the value and the 'slot' label (e.g. which hour) underneath."""
+    p = stat(title, expr, x, y, unit, decimals, color_=color_)
+    p["options"]["textMode"] = "value_and_name"
+    p["fieldConfig"]["defaults"]["displayName"] = "${__field.labels.slot}"
+    return p
+
+
+def delta_stat(title, period, x, y):
+    expr = (f'sum(shelly_dyn_cost_eur{{period="{period}"}}) - '
+            f'sum(shelly_cost_eur{{period="{period}",component="total"}})')
+    p = stat(title, expr, x, y, "currencyEUR", 2,
+             desc="Positive (green) = your fixed HT/NT tariff was cheaper by this amount; negative (red) = dynamic would have saved money")
+    p["fieldConfig"]["defaults"]["color"] = {"mode": "thresholds"}
+    p["fieldConfig"]["defaults"]["thresholds"] = {"mode": "absolute", "steps": [{"color": "red", "value": None}, {"color": "green", "value": 0}]}
+    return p
+
+
+def multi_bars(title, bucket, series, unit, x, y, w, h, n=31, stack=False, right_axis=None):
+    """Calendar bars from several instant queries [(expr, name, color)], joined on the calendar label."""
+    q = [short(e, bucket) for e, _, _ in series]
+    names = {f"Value #{chr(65 + i)}": nm for i, (_, nm, _) in enumerate(series)}
+    if len(series) == 1:
+        names["Value"] = series[0][1]    # a single query is not suffixed with #A
+    targets, transforms = merged(q, rename=names)
+    transforms = [transforms[0], {"id": "sortBy", "options": {"sort": [{"field": "label", "desc": True}]}},
+                  {"id": "limit", "options": {"limitField": n}},
+                  {"id": "sortBy", "options": {"sort": [{"field": "label", "desc": False}]}}, transforms[2]]
+    ov = [color(nm, c) for _, nm, c in series]
+    for nm, u in (right_axis or {}).items():
+        ov.append({"matcher": {"id": "byName", "options": nm},
+                   "properties": [{"id": "unit", "value": u}, {"id": "custom.axisPlacement", "value": "right"}, {"id": "decimals", "value": 1}]})
+    return {"id": nid(), "type": "barchart", "title": title, "datasource": DS, "gridPos": {"x": x, "y": y, "w": w, "h": h},
+            "targets": targets, "transformations": transforms,
+            "fieldConfig": {"defaults": {"unit": unit, "decimals": 2, "custom": {"fillOpacity": 85, "lineWidth": 0}}, "overrides": ov},
+            "options": {"xField": "x", "stacking": "normal" if stack else "none", "showValue": "never", "barWidth": 0.85,
+                        "groupWidth": 0.75, "xTickLabelRotation": -45 if bucket == "day" else 0, "xTickLabelSpacing": 0,
+                        "legend": {"displayMode": "list", "placement": "bottom", "calcs": [] if right_axis else ["sum"]},
+                        "tooltip": {"mode": "multi", "sort": "none"}}}
+
+
+def ahead_bars(title, metric, unit, x, y, w, h, steps, decimals):
+    """Bars per coming hour (labels slot='YYYY-MM-DD HH:00', x='DD. HH h'), coloured relative to min/max of the shown hours."""
+    targets = [{"datasource": DS, "expr": metric, "refId": "A", "instant": True, "range": False, "format": "table"}]
+    transforms = [{"id": "sortBy", "options": {"sort": [{"field": "slot"}]}},
+                  {"id": "organize", "options": {"excludeByName": {"Time": True, "slot": True, "__name__": True, "instance": True, "job": True},
+                                                 "renameByName": {"Value": "price"}}}]
+    return {"id": nid(), "type": "barchart", "title": title, "datasource": DS, "gridPos": {"x": x, "y": y, "w": w, "h": h},
+            "targets": targets, "transformations": transforms,
+            "fieldConfig": {"defaults": {"unit": unit, "decimals": decimals, "color": {"mode": "thresholds"},
+                                         "thresholds": {"mode": "percentage", "steps": [{"color": c, "value": v} for v, c in steps]},
+                                         "custom": {"fillOpacity": 85, "lineWidth": 0}}, "overrides": []},
+            "options": {"xField": "x", "colorByField": "price", "showValue": "never", "barWidth": 0.9, "xTickLabelRotation": -45,
+                        "xTickLabelSpacing": 0, "legend": {"showLegend": False}, "tooltip": {"mode": "single"}}}
 
 
 nt_map = [{"type": "value", "options": {"0": {"text": "HT (day)", "color": "orange"}, "1": {"text": "NT (night)", "color": "blue"}}}]
@@ -182,6 +243,56 @@ panels += [
     table("Years", "year", 0, y + 17, 24, 4, "Year"),
 ]
 y = 68
+panels += [
+    row("Dynamic tariff check (estimate)", y),
+    stat("Spot price now", "shelly_spot_price_eur_per_kwh", 0, y + 1, "currencyEUR", 4, color_="purple",
+         desc="Day-ahead wholesale price DE-LU for the current hour, net (Energy-Charts / SMARD)"),
+    stat("Dynamic price now", "shelly_dyn_price_eur_per_kwh", 4, y + 1, "currencyEUR", 4, color_="purple",
+         desc="Spot price + VAT + DYN_SURCHARGE_CT (grid fee, levies, tax, supplier margin) - set your real offer in .env"),
+    named_stat("Cheapest hour (next 36 h)", "shelly_cheapest_hour_dyn_price_eur_per_kwh", 8, y + 1, "currencyEUR", 4, "green"),
+    stat("Month on dynamic", 'shelly_dyn_cost_eur{period="month"}', 12, y + 1, "currencyEUR", 2, color_="purple",
+         desc="What this month would have cost on a dynamic tariff with your hourly usage (energy + base fee)"),
+    delta_stat("Month: dynamic minus yours", "month", 16, y + 1),
+    delta_stat("Last month: dynamic minus yours", "last_month", 20, y + 1),
+    multi_bars("Your tariff vs dynamic tariff per month", "month",
+               [('sum by (label) (shelly_calendar_cost_eur{bucket="month",component="total"})', "Your tariff", HT),
+                ('sum by (label) (shelly_calendar_dyn_cost_eur{bucket="month"})', "Dynamic (estimate)", "purple")],
+               "currencyEUR", 0, y + 5, 12, 8, n=13, stack=False),
+    multi_bars("Your tariff vs dynamic tariff per day (last 31 days)", "day",
+               [('sum by (label) (shelly_calendar_cost_eur{bucket="day",component="total"})', "Your tariff", HT),
+                ('sum by (label) (shelly_calendar_dyn_cost_eur{bucket="day"})', "Dynamic (estimate)", "purple")],
+               "currencyEUR", 12, y + 5, 12, 8, n=31, stack=False),
+    ahead_bars("Dynamic price for the coming hours (estimate)", "shelly_ahead_dyn_price_eur_per_kwh", "currencyEUR", 0, y + 13, 24, 7,
+               [(None, "green"), (34, "#EAB839"), (67, "red")], 3),
+]
+y = 89
+panels += [
+    row("CO₂", y),
+    stat("Grid CO₂ now", "shelly_grid_co2_g_per_kwh", 0, y + 1, "none", 0, color_="purple",
+         desc="g CO₂ per kWh of German grid electricity (Energy-Charts); actual values lag a few hours, then the forecast is used"),
+    named_stat("Greenest hour today", "shelly_greenest_hour_co2_g_per_kwh", 4, y + 1, "none", 0, "green"),
+    stat("Today CO₂", 'shelly_co2_kg{period="today"}', 8, y + 1, "masskg", 2, color_="#8e8e8e"),
+    stat("Month CO₂", 'shelly_co2_kg{period="month"}', 12, y + 1, "masskg", 1, color_="#8e8e8e"),
+    stat("Year CO₂", 'shelly_co2_kg{period="year"}', 16, y + 1, "masskg", 0, color_="#8e8e8e"),
+    stat("Your avg g CO₂/kWh (month)", 'sum(shelly_co2_kg{period="month"}) / sum(shelly_energy_kwh{period="month"}) * 1000', 20, y + 1, "none", 0,
+         color_="#8e8e8e", desc="Usage-weighted grid intensity: lower than the grid average means you use power in greener hours"),
+    multi_bars("CO₂ per day (last 31 days)", "day", [('sum by (label) (shelly_calendar_co2_kg{bucket="day"})', "CO₂", "#8e8e8e")],
+               "masskg", 0, y + 5, 12, 8, n=31),
+    multi_bars("CO₂ per month", "month", [('sum by (label) (shelly_calendar_co2_kg{bucket="month"})', "CO₂", "#8e8e8e")],
+               "masskg", 12, y + 5, 12, 8, n=13),
+]
+y = 103
+panels += [
+    row("Weather", y),
+    stat("Outdoor now", "shelly_outdoor_temperature_celsius", 0, y + 1, "celsius", 1, color_="text"),
+    stat("Today avg", 'shelly_outdoor_temperature_avg_celsius{period="today"}', 0, y + 5, "celsius", 1, color_="text"),
+    stat("Month avg", 'shelly_outdoor_temperature_avg_celsius{period="month"}', 0, y + 9, "celsius", 1, color_="text"),
+    multi_bars("Energy and outdoor temperature per day (last 31 days)", "day",
+               [('sum by (label) (shelly_calendar_energy_kwh{bucket="day"})', "kWh", "blue"),
+                ('sum by (label) (shelly_calendar_temp_celsius{bucket="day"})', "°C", "#FF9830")],
+               "kwatth", 4, y + 1, 20, 12, n=31, stack=False, right_axis={"°C": "celsius"}),
+]
+y = 117
 panels += [
     row("Grid", y),
     timeseries("Voltage", [("shelly_voltage_volts", "L{{phase}}")], 0, y + 1, 12, 7, "volt", decimals=1),
