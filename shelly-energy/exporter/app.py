@@ -1,0 +1,331 @@
+#!/usr/bin/env python3
+"""Shelly Pro 3EM -> HT/NT energy + cost exporter.
+
+* Polls the Shelly locally (RPC), no cloud needed.
+* Splits the energy counter into HT / NT using the infra fuerth switching times
+  (NT: Mon-Fri 22-06, Sat 13-24, Sun + public holidays all day, always 00-06).
+* Keeps its own persistent daily ledger, so cost is calculated with the price that
+  was valid when the energy was used.
+* Serves Prometheus metrics (/metrics) and a PRTG JSON (/prtg), and can push the
+  PRTG JSON to a PRTG "HTTP Push Data Advanced" sensor.
+"""
+import json
+import logging
+import os
+import signal
+import threading
+import time
+from datetime import date, datetime, timedelta
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from zoneinfo import ZoneInfo
+
+import holidays
+import requests
+
+
+def env(name, default=None, cast=str):
+    v = os.environ.get(name)
+    if v is None or v == "":
+        if default is None:
+            raise SystemExit(f"Missing required setting {name}")
+        return default
+    return cast(v)
+
+
+SHELLY_URL = env("SHELLY_URL", "http://192.168.50.143").rstrip("/")
+POLL = env("POLL_SECONDS", 10.0, float)
+TZ = ZoneInfo(env("TIMEZONE", "Europe/Berlin"))
+PRICE_HT = env("PRICE_HT_CT", cast=float) / 100.0      # EUR/kWh, gross
+PRICE_NT = env("PRICE_NT_CT", cast=float) / 100.0
+BASE_FEE_YEAR = env("BASE_FEE_EUR_YEAR", 0.0, float)    # gross, per year
+STATE_FILE = env("STATE_FILE", "/data/state.json")
+PORT = env("PORT", 9101, int)
+PRTG_PUSH_URL = os.environ.get("PRTG_PUSH_URL", "").strip()
+PRTG_PUSH_SECONDS = env("PRTG_PUSH_SECONDS", 60, int)
+HOLIDAY_SUBDIV = env("HOLIDAY_SUBDIV", "BY")
+HOLIDAY_EXCLUDE = [x.strip() for x in os.environ.get("HOLIDAY_EXCLUDE", "08-15").split(",") if x.strip()]
+
+log = logging.getLogger("shelly-energy")
+
+HOL = holidays.country_holidays("DE", subdiv=HOLIDAY_SUBDIV, years=range(2024, 2041))
+for _mmdd in HOLIDAY_EXCLUDE:
+    _m, _d = (int(x) for x in _mmdd.split("-"))
+    for _y in range(2024, 2041):
+        try:
+            HOL.pop(date(_y, _m, _d))
+        except KeyError:
+            pass
+
+LOCK = threading.Lock()
+STATE = {"last_wh": None, "last_ts": None, "start_date": None, "days": {}}
+LATEST = {"up": 0, "ts": 0, "power": {}, "voltage": {}, "current": {}, "counter_kwh": None, "error": "not polled yet"}
+STOP = threading.Event()
+
+
+# ----------------------------------------------------------------- tariff logic
+def is_nt(ts):
+    """True if the low tariff (NT) applies at epoch second ts."""
+    dt = datetime.fromtimestamp(ts, TZ)
+    if dt.hour < 6 or dt.hour >= 22:
+        return True                      # every day 22-24 and 00-06 is NT
+    d = dt.date()
+    if d.weekday() == 6 or d in HOL:     # Sunday / public holiday: all day
+        return True
+    if d.weekday() == 5 and dt.hour >= 13:  # Saturday from 13:00
+        return True
+    return False
+
+
+def price_now(ts=None):
+    ts = time.time() if ts is None else ts
+    return PRICE_NT if is_nt(ts) else PRICE_HT
+
+
+def new_day():
+    return {"ht_kwh": 0.0, "nt_kwh": 0.0, "cost_ht": 0.0, "cost_nt": 0.0}
+
+
+def accrue(t0, t1, kwh):
+    """Spread kWh used between t0 and t1 over hour slices (constant power assumed)."""
+    total = t1 - t0
+    if total <= 0 or kwh <= 0:
+        return
+    t = t0
+    while t < t1:
+        end = min(t1, (int(t // 3600) + 1) * 3600)   # tariff changes only on full hours
+        part = kwh * (end - t) / total
+        day = datetime.fromtimestamp(t, TZ).date().isoformat()
+        rec = STATE["days"].setdefault(day, new_day())
+        if is_nt(t):
+            rec["nt_kwh"] += part
+            rec["cost_nt"] += part * PRICE_NT
+        else:
+            rec["ht_kwh"] += part
+            rec["cost_ht"] += part * PRICE_HT
+        t = end
+
+
+# ------------------------------------------------------------------ aggregation
+def days_in_year(y):
+    return 366 if (y % 4 == 0 and (y % 100 != 0 or y % 400 == 0)) else 365
+
+
+def period_sum(a, b, today, frac_today):
+    out = {"ht_kwh": 0.0, "nt_kwh": 0.0, "cost_ht": 0.0, "cost_nt": 0.0}
+    for k, r in STATE["days"].items():
+        if a <= date.fromisoformat(k) <= b:
+            for f in out:
+                out[f] += r[f]
+    base = 0.0
+    start = max(a, date.fromisoformat(STATE["start_date"])) if STATE["start_date"] else a
+    d = start
+    while d <= b:
+        base += BASE_FEE_YEAR / days_in_year(d.year) * (frac_today if d == today else 1.0)
+        d += timedelta(days=1)
+    out["kwh"] = out["ht_kwh"] + out["nt_kwh"]
+    out["base"] = base
+    out["cost_total"] = out["cost_ht"] + out["cost_nt"] + base
+    return out
+
+
+def snapshot(now=None):
+    now = now or datetime.now(TZ)
+    today = now.date()
+    midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    frac = (now - midnight).total_seconds() / 86400.0
+    first_this_month = today.replace(day=1)
+    last_prev_month = first_this_month - timedelta(days=1)
+    start = date.fromisoformat(STATE["start_date"]) if STATE["start_date"] else today
+    with LOCK:
+        periods = {
+            "today": period_sum(today, today, today, frac),
+            "yesterday": period_sum(today - timedelta(days=1), today - timedelta(days=1), today, frac),
+            "month": period_sum(first_this_month, today, today, frac),
+            "last_month": period_sum(last_prev_month.replace(day=1), last_prev_month, today, frac),
+            "year": period_sum(today.replace(month=1, day=1), today, today, frac),
+            "total": period_sum(start, today, today, frac),
+        }
+        latest = dict(LATEST)
+    return {"periods": periods, "latest": latest, "nt": is_nt(now.timestamp()), "price": price_now(now.timestamp())}
+
+
+# ---------------------------------------------------------------------- polling
+def load_state():
+    try:
+        with open(STATE_FILE) as f:
+            STATE.update(json.load(f))
+        log.info("Loaded state: %d days, last counter %s Wh", len(STATE["days"]), STATE["last_wh"])
+    except FileNotFoundError:
+        log.info("No state file yet, starting fresh")
+    except Exception as e:  # corrupt file: keep a copy, start clean
+        log.error("State unreadable (%s), moving it aside", e)
+        os.replace(STATE_FILE, STATE_FILE + ".broken")
+
+
+def save_state():
+    tmp = STATE_FILE + ".tmp"
+    with LOCK:
+        data = json.dumps(STATE)
+    os.makedirs(os.path.dirname(STATE_FILE) or ".", exist_ok=True)
+    with open(tmp, "w") as f:
+        f.write(data)
+    os.replace(tmp, STATE_FILE)
+
+
+def poll_once():
+    r = requests.get(f"{SHELLY_URL}/rpc/Shelly.GetStatus", timeout=5)
+    r.raise_for_status()
+    j = r.json()
+    em, ed = j["em:0"], j["emdata:0"]
+    wh = float(ed["total_act"])
+    now = time.time()
+    with LOCK:
+        if STATE["start_date"] is None:
+            STATE["start_date"] = datetime.fromtimestamp(now, TZ).date().isoformat()
+        last_wh, last_ts = STATE["last_wh"], STATE["last_ts"]
+        if last_wh is not None:
+            delta = wh - last_wh
+            if delta < 0:
+                log.warning("Counter went backwards (%.2f -> %.2f Wh), re-baselining", last_wh, wh)
+            else:
+                accrue(last_ts, now, delta / 1000.0)
+        STATE["last_wh"], STATE["last_ts"] = wh, now
+        LATEST.update(
+            up=1, ts=now, error="", counter_kwh=wh / 1000.0,
+            power={"total": em["total_act_power"], **{p: em[f"{p}_act_power"] for p in "abc"}},
+            voltage={p: em[f"{p}_voltage"] for p in "abc"},
+            current={"total": em["total_current"], **{p: em[f"{p}_current"] for p in "abc"}},
+        )
+
+
+def poll_loop():
+    last_save = 0
+    while not STOP.is_set():
+        try:
+            poll_once()
+        except Exception as e:
+            with LOCK:
+                LATEST.update(up=0, error=str(e))
+            log.warning("Poll failed: %s", e)
+        if time.time() - last_save > 30:
+            try:
+                save_state()
+                last_save = time.time()
+            except Exception as e:
+                log.error("Saving state failed: %s", e)
+        STOP.wait(POLL)
+
+
+# ---------------------------------------------------------------------- outputs
+def prometheus_text():
+    s = snapshot()
+    L = s["latest"]
+    out = []
+
+    def g(name, help_, rows):
+        out.append(f"# HELP {name} {help_}")
+        out.append(f"# TYPE {name} gauge")
+        for labels, val in rows:
+            lab = ",".join(f'{k}="{v}"' for k, v in labels.items())
+            out.append(f"{name}{{{lab}}} {val}" if lab else f"{name} {val}")
+
+    g("shelly_up", "1 if the last poll of the Shelly worked", [({}, L["up"])])
+    g("shelly_power_watts", "Active power", [({"phase": k}, v) for k, v in L["power"].items()])
+    g("shelly_voltage_volts", "Voltage", [({"phase": k}, v) for k, v in L["voltage"].items()])
+    g("shelly_current_amps", "Current", [({"phase": k}, v) for k, v in L["current"].items()])
+    if L["counter_kwh"] is not None:
+        g("shelly_counter_kwh", "Raw lifetime counter of the device", [({}, round(L["counter_kwh"], 3))])
+    g("shelly_tariff_nt", "1 if low tariff (NT) is active now", [({}, int(s["nt"]))])
+    g("shelly_price_eur_per_kwh", "Price per kWh that applies now", [({}, round(s["price"], 5))])
+    e_rows, c_rows = [], []
+    for p, v in s["periods"].items():
+        e_rows += [({"period": p, "tariff": "ht"}, round(v["ht_kwh"], 4)), ({"period": p, "tariff": "nt"}, round(v["nt_kwh"], 4))]
+        c_rows += [({"period": p, "component": "ht"}, round(v["cost_ht"], 4)),
+                   ({"period": p, "component": "nt"}, round(v["cost_nt"], 4)),
+                   ({"period": p, "component": "base"}, round(v["base"], 4)),
+                   ({"period": p, "component": "total"}, round(v["cost_total"], 4))]
+    g("shelly_energy_kwh", "Energy per period and tariff (period=total is monotonic since tracking started)", e_rows)
+    g("shelly_cost_eur", "Cost per period (total = energy + prorated base fee)", c_rows)
+    return "\n".join(out) + "\n"
+
+
+def prtg_payload():
+    s = snapshot()
+    P, L = s["periods"], s["latest"]
+
+    def ch(name, value, unit):
+        return {"channel": name, "value": round(float(value), 4), "unit": "Custom", "customunit": unit, "float": 1}
+
+    res = [ch("Power total", L["power"].get("total", 0), "W")]
+    res += [ch(f"Power L{i + 1}", L["power"].get(p, 0), "W") for i, p in enumerate("abc")]
+    res += [ch("Tariff NT active", int(s["nt"]), "1=NT"), ch("Price now", s["price"], "EUR/kWh")]
+    res += [ch("Today HT", P["today"]["ht_kwh"], "kWh"), ch("Today NT", P["today"]["nt_kwh"], "kWh"),
+            ch("Today energy", P["today"]["kwh"], "kWh"), ch("Today cost", P["today"]["cost_total"], "EUR")]
+    res += [ch("Yesterday energy", P["yesterday"]["kwh"], "kWh"), ch("Yesterday cost", P["yesterday"]["cost_total"], "EUR")]
+    res += [ch("Month energy", P["month"]["kwh"], "kWh"), ch("Month cost", P["month"]["cost_total"], "EUR")]
+    res += [ch("Last month energy", P["last_month"]["kwh"], "kWh"), ch("Last month cost", P["last_month"]["cost_total"], "EUR")]
+    res += [ch("Year energy", P["year"]["kwh"], "kWh"), ch("Year cost", P["year"]["cost_total"], "EUR")]
+    text = f"{'NT' if s['nt'] else 'HT'} | {L['power'].get('total', 0):.0f} W | today {P['today']['kwh']:.2f} kWh / {P['today']['cost_total']:.2f} EUR"
+    if not L["up"]:
+        text = "Shelly not reachable: " + L["error"]
+    return {"prtg": {"result": res, "text": text}}
+
+
+def push_loop():
+    while not STOP.wait(PRTG_PUSH_SECONDS):
+        try:
+            r = requests.post(PRTG_PUSH_URL, json=prtg_payload(), timeout=10)
+            if r.status_code != 200:
+                log.warning("PRTG push got HTTP %s: %s", r.status_code, r.text[:200])
+        except Exception as e:
+            log.warning("PRTG push failed: %s", e)
+
+
+class Handler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        try:
+            if self.path.startswith("/metrics"):
+                body, ctype = prometheus_text().encode(), "text/plain; version=0.0.4"
+            elif self.path.startswith("/prtg"):
+                body, ctype = json.dumps(prtg_payload(), indent=1).encode(), "application/json"
+            elif self.path.startswith("/healthz"):
+                body, ctype = b"ok\n", "text/plain"
+            else:
+                self.send_error(404)
+                return
+        except Exception as e:
+            log.exception("handler error")
+            self.send_error(500, str(e))
+            return
+        self.send_response(200)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *a):
+        pass
+
+
+def main():
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    log.info("Shelly %s | HT %.2f ct | NT %.2f ct | base fee %.2f EUR/yr | PRTG push %s",
+             SHELLY_URL, PRICE_HT * 100, PRICE_NT * 100, BASE_FEE_YEAR, "on" if PRTG_PUSH_URL else "off")
+    load_state()
+    srv = ThreadingHTTPServer(("0.0.0.0", PORT), Handler)
+    threads = [threading.Thread(target=srv.serve_forever, daemon=True),
+               threading.Thread(target=poll_loop, daemon=True)]
+    if PRTG_PUSH_URL:
+        threads.append(threading.Thread(target=push_loop, daemon=True))
+    for t in threads:
+        t.start()
+    signal.signal(signal.SIGTERM, lambda *a: STOP.set())
+    signal.signal(signal.SIGINT, lambda *a: STOP.set())
+    STOP.wait()
+    srv.shutdown()
+    save_state()
+    log.info("Stopped, state saved")
+
+
+if __name__ == "__main__":
+    main()

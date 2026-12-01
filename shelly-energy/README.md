@@ -1,0 +1,64 @@
+# Shelly Pro 3EM → usage + cost (HT/NT) → PRTG + Grafana
+
+Reads a **Shelly Pro 3EM** over the local network, splits the energy into the **day (HT) / night (NT)**
+tariff of **Infra Fürth**, calculates the cost in EUR (including the prorated base fee) and delivers it to
+
+* **PRTG** (one "HTTP Push Data Advanced" sensor with 18 channels: power, today / yesterday / month /
+  last month / year energy and cost, price now, tariff active)
+* **Grafana** (Prometheus-backed dashboard "Strom / Shelly Pro 3EM", 5 years of history)
+
+Everything runs in Docker on one Linux box (tested on Ubuntu with Docker Compose v2).
+
+```
+Shelly Pro 3EM ──HTTP RPC──► exporter ──/metrics──► Prometheus ──► Grafana
+ (192.168.x.x)               (Python)   ──push JSON──► PRTG probe :5050
+```
+
+| Container | Job | Host port |
+|---|---|---|
+| `shelly-exporter` | polls the Shelly every 10 s, HT/NT split, cost ledger, PRTG push | 9111 |
+| `shelly-prometheus` | stores history (5 years) | – |
+| `shelly-grafana` | dashboard | 3000 |
+
+## Quick start
+
+```bash
+git clone <this repo> shelly-energy && cd shelly-energy
+cp .env.example .env && nano .env      # Shelly IP, prices, Grafana password, PRTG push URL
+docker compose up -d --build
+curl http://localhost:9111/prtg         # JSON that PRTG receives
+```
+
+Grafana: `http://<server-ip>:3000` (user `admin`, password = `GRAFANA_ADMIN_PASSWORD`).
+
+**Rebuilding after losing the server? Follow [docs/SETUP.md](docs/SETUP.md)** – a complete step-by-step
+guide from an empty machine to a working system, including PRTG and restoring the history
+(from a backup or from the Shelly's own memory).
+
+## Repository layout
+
+| Path | Purpose |
+|---|---|
+| `exporter/app.py` | the exporter: tariff logic, ledger, Prometheus metrics, PRTG JSON/push |
+| `docker-compose.yml`, `.env.example` | stack definition and settings template |
+| `prometheus/`, `grafana/` | scrape config; provisioned datasource + dashboard JSON |
+| `backup.sh` | backs up ledger, `.env`, Prometheus and Grafana volumes |
+| `tools/backfill.sh`, `tools/backfill.py` | import the Shelly's own 1-minute history (≈7 weeks) |
+| `tools/gen_dash.py` | regenerates `grafana/dashboards/energy.json` |
+| `tools/test_logic.py` | tests for the tariff / cost logic (`python3 tools/test_logic.py`) |
+| `docs/SETUP.md` | step-by-step install and disaster-recovery guide |
+
+## Tariff times used (Infra Fürth price sheet)
+
+NT = Mon–Fri 22:00–06:00, Saturday from 13:00, Sunday and public holidays all day, and always
+00:00–06:00. Everything else is HT. Bavarian public holidays (`HOLIDAY_SUBDIV=BY`); 15 August is excluded
+by default (only a holiday in some municipalities). If the exporter's HT/NT kWh drift from your meter's
+readings, the meter's real switching times differ – change `is_nt()` in `exporter/app.py`.
+
+## Security notes
+
+* The Shelly is read without authentication. If you enable authentication on it, the exporter needs a
+  small change (HTTP digest auth).
+* `.env` holds your Grafana password and is git-ignored – never commit it. `backup.sh` archives contain it.
+* Cost uses the price valid *when the energy was used*: after a price change, edit `.env` and run
+  `docker compose up -d`; booked history keeps the old price.
