@@ -15,8 +15,8 @@ echo "== 2/4 reading Shelly history -> ledger + data/hist.om"
 docker compose run --rm --no-deps -v "$PWD/tools/backfill.py:/app/backfill.py" exporter python backfill.py
 
 echo "== 3/4 creating Prometheus blocks"
-mkdir -p data/blocks && chmod 777 data/blocks
-docker run --rm --entrypoint promtool -v "$PWD/data:/work" prom/prometheus \
+mkdir -p data/blocks
+docker run --rm --user "$(id -u):$(id -g)" --entrypoint promtool -v "$PWD/data:/work" prom/prometheus \
   tsdb create-blocks-from openmetrics /work/hist.om /work/blocks
 
 echo "== 4/4 loading blocks into Prometheus (old data is moved aside, not deleted)"

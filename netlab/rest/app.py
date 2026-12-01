@@ -1,6 +1,6 @@
 """Mock REST APIs: FortiGate (FortiOS REST), Cisco IOS-XE RESTCONF, generic switch.
 Which device an instance pretends to be is set by env DEVICE (fortigate|cisco-router|cisco-switch|switch)."""
-import asyncio, base64, math, os, random, sys, time
+import asyncio, base64, hmac, math, os, random, sys, time
 from fastapi import FastAPI, Request, HTTPException
 from fastapi.responses import JSONResponse
 
@@ -24,8 +24,9 @@ VERBOSE = os.getenv("API_LOG", "1") == "1"
 async def behaviour(request: Request, call_next):
     """network behaviour of the simulated device: unreachable/outage/reboot -> hang then 504, loss -> 504, latency"""
     n = SIM.net(DEVICE)
-    if VERBOSE:
-        print(f"[{DEVICE}] {request.method} {request.url.path}?{request.url.query}", flush=True)
+    if VERBOSE:   # never write the FortiGate API token into the container log
+        q = "&".join(f"{k}=<redacted>" if k == "access_token" else f"{k}={v}" for k, v in request.query_params.multi_items())
+        print(f"[{DEVICE}] {request.method} {request.url.path}?{q}", flush=True)
     if n["down"]:
         await asyncio.sleep(20)
         return JSONResponse({"error": "gateway timeout (device unreachable)"}, 504)
@@ -44,7 +45,7 @@ async def auth(request: Request, call_next):
         return await call_next(request)
     if DEVICE == "fortigate":
         tok = request.query_params.get("access_token") or request.headers.get("authorization", "").replace("Bearer ", "")
-        if tok != FGT_TOKEN:
+        if not hmac.compare_digest(tok.encode(), FGT_TOKEN.encode()):
             return JSONResponse({"http_method": request.method, "status": "error", "http_status": 401, "error": 401}, 401)
     elif DEVICE.startswith("cisco"):
         h = request.headers.get("authorization", "")
@@ -52,7 +53,8 @@ async def auth(request: Request, call_next):
             u, pw = base64.b64decode(h.split(" ", 1)[1]).decode().split(":", 1)
         except Exception:
             u = pw = None
-        if (u, pw) != (CISCO_USER, CISCO_PASS):
+        ok = u is not None and hmac.compare_digest(u.encode(), CISCO_USER.encode()) & hmac.compare_digest(pw.encode(), CISCO_PASS.encode())
+        if not ok:
             return JSONResponse({"ietf-restconf:errors": {"error": [{"error-type": "protocol", "error-tag": "access-denied"}]}}, 401,
                                 headers={"WWW-Authenticate": "Basic"})
     return await call_next(request)

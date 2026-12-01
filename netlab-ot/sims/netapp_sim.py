@@ -145,15 +145,16 @@ def on_fault(name, target, value):
 
 
 app = FastAPI(title="netapp-sim", docs_url=None, redoc_url=None, openapi_url=None)
-lab.attach(app, lambda: {"aggregates": {a: f"{aggr_used(a) * 100 / AGGRS[a][1]:.1f}%" for a in AGGRS},
+# Control API (/_lab/*) lives on its own port, so it is not reachable through the public ONTAP ports
+# and can be bound to localhost in docker-compose.yml.
+ctl = FastAPI(title="netapp-sim control", docs_url=None, redoc_url=None, openapi_url=None)
+lab.attach(ctl,lambda: {"aggregates": {a: f"{aggr_used(a) * 100 / AGGRS[a][1]:.1f}%" for a in AGGRS},
                          "volumes": {v: f"{vol_state(v)} {vol_used(v) * 100 / VOLS[v][2]:.1f}%" for v in VOLS}, "nodes": {n: node_state(n) for n in NODES}, "ems_events": len(ems)},
            on_fault=on_fault)
 
 
 @app.middleware("http")
 async def wrap(request: Request, call_next):
-    if request.url.path.startswith("/_lab"):
-        return await call_next(request)
     t0 = time.perf_counter()
     body = (await request.body()).decode(errors="replace")[:2000]
     hdr = {k: ("<redacted>" if k == "authorization" else v) for k, v in request.headers.items() if k in ("authorization", "accept", "content-type", "user-agent")}
@@ -479,6 +480,7 @@ async def main():
     if os.path.exists(os.getenv("TLS_CERT", "/srv/cert.pem")):
         cfgs.append(uvicorn.Config(app, host="0.0.0.0", port=int(os.getenv("HTTPS_PORT", "443")), ssl_keyfile=os.getenv("TLS_KEY", "/srv/key.pem"),
                                    ssl_certfile=os.getenv("TLS_CERT", "/srv/cert.pem"), log_level="warning"))
+    cfgs.append(uvicorn.Config(ctl, host="0.0.0.0", port=int(os.getenv("CONTROL_PORT", "9103")), log_level="warning"))
     lab.log("started", ports=[c.port for c in cfgs])
     await asyncio.gather(*[uvicorn.Server(c).serve() for c in cfgs])
 

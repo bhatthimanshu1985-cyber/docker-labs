@@ -295,7 +295,7 @@ class Handler(BaseHTTPRequestHandler):
                 return
         except Exception as e:
             log.exception("handler error")
-            self.send_error(500, str(e))
+            self.send_error(500)   # details are in the container log, not in the response
             return
         self.send_response(200)
         self.send_header("Content-Type", ctype)

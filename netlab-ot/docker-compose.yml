@@ -13,7 +13,7 @@ services:
     build: ./sims
     command: python mqtt_sim.py
     depends_on: [mosquitto]
-    ports: ["9101:9101"]              # control API
+    ports: ["${LAB_CONTROL_BIND:-127.0.0.1}:9101:9101"]   # control API (localhost only; set LAB_CONTROL_BIND=0.0.0.0 to open it)
     environment: { MQTT_HOST: mosquitto, MQTT_USER: lab, MQTT_PASS: labpass }
     volumes: ["./logs:/logs"]
     restart: unless-stopped
@@ -21,14 +21,14 @@ services:
   modbus-sim:
     build: ./sims
     command: python modbus_sim.py
-    ports: ["502:502", "9102:9102"]   # Modbus TCP, control API
+    ports: ["502:502", "${LAB_CONTROL_BIND:-127.0.0.1}:9102:9102"]   # Modbus TCP, control API (localhost only)
     volumes: ["./logs:/logs"]
     restart: unless-stopped
 
   netapp-sim:
     build: ./sims
     command: python netapp_sim.py
-    ports: ["8081:8080", "4443:443"]   # ONTAP REST/ZAPI: HTTP host 8081, HTTPS host 4443 (VM already uses 8080 and 443) (+ /_lab control API)
+    ports: ["8081:8080", "4443:443", "${LAB_CONTROL_BIND:-127.0.0.1}:9103:9103"]   # ONTAP REST/ZAPI: HTTP host 8081, HTTPS host 4443 (VM already uses 8080 and 443); control API 9103 (localhost only)
     environment: { ONTAP_USER: admin, ONTAP_PASS: netapp123 }
     volumes: ["./logs:/logs"]
     restart: unless-stopped

@@ -126,7 +126,7 @@ def process(unit, pdu):
             if addr + cnt > SIZE or any(a not in WRITABLE_HR.get(unit, set()) for a in range(addr, addr + cnt)): return exc(fc, 2), info
             for i in range(cnt): dev["hr"][addr + i] = struct.unpack(">H", pdu[6 + 2 * i:8 + 2 * i])[0]
             return pdu[:5], info
-    except struct.error:
+    except (struct.error, IndexError):   # truncated PDU (e.g. FC15 byte count larger than the data sent)
         return exc(fc, 3), {**info, "note": "short PDU"}
     return exc(fc, 1), info
 

@@ -5,6 +5,7 @@
 #   - prometheus + grafana volumes (graph history, Grafana settings)
 # Usage: ./backup.sh [target-dir]      (default: ./backups)
 set -euo pipefail
+umask 077   # archives contain .env (passwords): never readable by other users
 cd "$(dirname "$0")"
 OUT="${1:-./backups}"; mkdir -p "$OUT"
 TS=$(date +%Y%m%d-%H%M%S)
