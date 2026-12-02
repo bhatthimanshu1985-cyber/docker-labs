@@ -523,7 +523,7 @@
   {
    "id": 12,
    "type": "stat",
-   "title": "Month cost",
+   "title": "Month so far",
    "datasource": {
     "type": "prometheus",
     "uid": "prometheus"
@@ -620,7 +620,7 @@
   {
    "id": 14,
    "type": "stat",
-   "title": "Year cost",
+   "title": "Since start",
    "datasource": {
     "type": "prometheus",
     "uid": "prometheus"
@@ -668,7 +668,7 @@
   {
    "id": 15,
    "type": "stat",
-   "title": "Year forecast",
+   "title": "12M forecast",
    "datasource": {
     "type": "prometheus",
     "uid": "prometheus"
@@ -702,7 +702,7 @@
    },
    "fieldConfig": {
     "defaults": {
-     "unit": "currencyEUR",
+     "unit": "prefix:€",
      "color": {
       "mode": "fixed",
       "fixedColor": "red"
@@ -712,7 +712,7 @@
     },
     "overrides": []
    },
-   "description": "Expected total for this calendar year at the average daily cost so far + full base fee"
+   "description": "12-month projection at the average daily energy cost since tracking started x 365, plus the full annual base fee"
   },
   {
    "id": 16,

@@ -204,12 +204,12 @@ panels = [
     stat("Week cost", C("week"), 3, 5, "currencyEUR", 2, w=3, color_="orange"),
     stat("Last week cost", C("last_week"), 6, 5, "currencyEUR", 2, w=3, color_="orange"),
     stat("This month", P("month"), 9, 5, "kwatth", 1, w=3),
-    stat("Month cost", C("month"), 12, 5, "currencyEUR", 2, w=3, color_="orange"),
+    stat("Month so far", C("month"), 12, 5, "currencyEUR", 2, w=3, color_="orange"),
     stat("Month forecast", 'shelly_forecast_cost_eur{period="month"}', 15, 5, "currencyEUR", 0, w=3, color_="red",
          desc="Expected total for this month: energy cost so far extrapolated to the full month + full monthly base fee"),
-    stat("Year cost", C("year"), 18, 5, "currencyEUR", 0, w=3, color_="orange"),
-    stat("Year forecast", 'shelly_forecast_cost_eur{period="year"}', 21, 5, "currencyEUR", 0, w=3, color_="red",
-         desc="Expected total for this calendar year at the average daily cost so far + full base fee"),
+    stat("Since start", C("year"), 18, 5, "currencyEUR", 0, w=3, color_="orange"),
+    stat("12M forecast", 'shelly_forecast_cost_eur{period="year"}', 21, 5, "prefix:€", 0, w=3, color_="red",
+         desc="12-month projection at the average daily energy cost since tracking started x 365, plus the full annual base fee"),
 ]
 y = 9
 panels += [

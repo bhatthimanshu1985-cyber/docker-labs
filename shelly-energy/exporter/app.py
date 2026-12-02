@@ -254,7 +254,7 @@ def snapshot(now=None):
         cal = calendar(today, frac, start, days, ins)
         latest = dict(LATEST)
     fc = {"month": forecast(periods["month"], first_this_month, month_start(today, -1) - timedelta(days=1), today, frac, start),
-          "year": forecast(periods["year"], date(today.year, 1, 1), date(today.year, 12, 31), today, frac, start)}
+          "year": forecast(periods["total"], start, start + timedelta(days=364), today, frac, start)}
     return {"periods": periods, "calendar": cal, "forecast": fc, "latest": latest,
             "nt": is_nt(now.timestamp()), "price": price_now(now.timestamp()),
             "ext_now": EXT.now() if EXT else None, "ahead": EXT.ahead(36) if EXT else []}

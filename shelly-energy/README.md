@@ -51,7 +51,7 @@ guide from an empty machine to a working system, including PRTG and restoring th
 
 ## Grafana dashboard
 
-Sections: **Now** (power, tariff, price, today / yesterday / week / last week / month / year cost, month and year
+Sections: **Now** (power, tariff, price, today / yesterday / week / last week / month so far / cost since start, month and 12-month
 forecast), **Live** (power, energy per clock hour HT/NT, per-phase power), **Daily** (last 31 days), **Weekly**
 (last 13 ISO weeks), **Monthly & yearly** (bar charts plus tables with HT/NT kWh, cost split, base fee, average
 €/kWh and NT share), **Grid** (voltage, current per phase).
@@ -60,8 +60,9 @@ Day / week / month / year figures come from the exporter's ledger (`shelly_calen
 `shelly_calendar_cost_eur` with labels `bucket` = day|week|month|year and `label` = 2026-11-30 | 2026-W48 |
 2026-11 | 2026), so they follow local midnight exactly and include the prorated base fee. How far back these
 are published: `CALENDAR_DAYS` (62), `CALENDAR_WEEKS` (26), `CALENDAR_MONTHS` (24) in `.env`.
-`shelly_forecast_cost_eur{period="month"|"year"}` = energy cost so far extrapolated to the full period + full
-base fee. The PRTG channels are unchanged.
+`shelly_forecast_cost_eur{period="month"}` = energy cost so far extrapolated to the end of the month + full monthly
+base fee. `{period="year"}` is a 12-month projection: average daily energy cost since tracking started (`start_date`)
+x 365 + a full year of base fee (it is not limited to the calendar year). The PRTG channels are unchanged.
 
 ## Insights: dynamic tariff, CO₂, weather
 
